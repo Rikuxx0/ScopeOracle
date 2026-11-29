@@ -221,3 +221,23 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Research datasets
+/data/raw/
+/data/processed/
+/data/features/
+
+# Model artifacts
+/checkpoints/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+
+# Experiment outputs
+/results/
+
+# Local environment
+.env
+.venv/
+.DS_Store

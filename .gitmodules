@@ -1,0 +1,6 @@
+[submodule "external/scopejudge"]
+	path = external/scopejudge
+	url = https://github.com/dreadnode/scopejudge.git
+[submodule "external/TRACES"]
+	path = external/TRACES
+	url = https://github.com/lab-flair/TRACES.git
