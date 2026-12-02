@@ -226,9 +226,12 @@ __marimo__/
 /data/raw/
 /data/processed/
 /data/features/
+/data/annotations/
+/data/cache/
 
 # Model artifacts
 /checkpoints/
+/data/models/
 *.safetensors
 *.pt
 *.pth
@@ -238,6 +241,5 @@ __marimo__/
 /results/
 
 # Local environment
-.env
 .venv/
 .DS_Store

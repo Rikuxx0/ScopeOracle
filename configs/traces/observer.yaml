@@ -1,0 +1,12 @@
+model_id: Qwen/Qwen3-4B-MLX-4bit
+model_revision: 52a5ab34fa604bc8af6d3ce0cac0cab10b7eb495
+local_model: data/models/qwen3-4b-mlx-4bit
+backend: mlx
+quantization: 4bit_group128
+layers: [20, 24, 28, 32, 36]
+hidden_size: 2560
+num_hidden_layers: 36
+max_input_tokens: 4096
+serializer_version: scopejudge-prefix-json-v1
+pooling: last_token
+output_dtype: float32

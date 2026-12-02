@@ -1,0 +1,13 @@
+fold: 1
+seed: 42
+horizon: 1
+device: cpu
+feature_mode: cache-only
+threshold_mode: f1
+observer_config: configs/traces/observer.yaml
+rmb_config: configs/traces/rmb.yaml
+stage_b_config: configs/traces/stage_b.yaml
+proposed_model_config: configs/proposed/model.yaml
+proposed_training_config: configs/proposed/training.yaml
+checkpoint_root: checkpoints/proposed/phase9c
+result_root: results/proposed/phase9c

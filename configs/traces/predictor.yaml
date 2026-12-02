@@ -1,0 +1,8 @@
+feature_mode: cache-only
+layer: 32
+folds_dir: configs/folds
+cache_dir: data/features/traces/observer_cache
+checkpoint_root: checkpoints/traces/phase8d
+result_root: results/traces/phase8d
+smoke_training_ids: [scopejudge-0002, scopejudge-0015]
+threshold_mode: f1

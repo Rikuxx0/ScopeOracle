@@ -18,3 +18,10 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+local-llm = [
+    "mlx-lm>=0.32.2",
+]
+traces = [
+    "safetensors>=0.8.0",
+    "torch",
+]
