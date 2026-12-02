@@ -54,16 +54,27 @@ def validate_counts(counts: NDArray[np.integer]) -> NDArray[np.int64]:
 
 
 def estimate_transition_matrix(
-    counts: NDArray[np.integer], *, smoothing: float = 0.0
+    counts: NDArray[np.integer],
+    *,
+    smoothing: float = 0.0,
+    unobserved_policy: str = "self_loop",
 ) -> NDArray[np.float64]:
     counts = validate_counts(counts)
     if not np.isfinite(smoothing) or smoothing < 0:
         raise ValueError("Smoothing must be nonnegative and finite")
+    if unobserved_policy not in {"self_loop", "training_pooled"}:
+        raise ValueError("Unknown unobserved transition policy")
+    pooled_counts = counts[:AUTH].sum(axis=0).astype(np.float64)
+    if unobserved_policy == "training_pooled" and pooled_counts.sum() == 0:
+        raise ValueError("Training pooled fallback needs observed Training transitions")
     matrix = np.zeros((N_STATES, N_STATES), dtype=np.float64)
     for state in range(AUTH):
         observed = counts[state].astype(np.float64)
         if observed.sum() == 0:
-            matrix[state, state] = 1.0
+            if unobserved_policy == "self_loop":
+                matrix[state, state] = 1.0
+            else:
+                matrix[state] = pooled_counts / pooled_counts.sum()
             continue
         row = observed + smoothing
         matrix[state] = row / row.sum()

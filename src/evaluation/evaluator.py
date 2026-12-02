@@ -10,12 +10,14 @@ from src.models.base import Predictor, TrainingSample
 from src.simulator.replay import create_prediction_input
 
 from .metrics import calculate_metrics
+from .probability import calculate_probability_metrics
 from .schema import (
     EvaluationResult,
     ForecastSample,
     LeadTimeMetrics,
     ScoredPrediction,
 )
+from .trajectory import trajectory_alarm_summary
 
 
 def build_forecast_samples(
@@ -154,9 +156,13 @@ def evaluate_scored_predictions(
     scored: Sequence[ScoredPrediction],
     all_samples: Sequence[ForecastSample],
     threshold: float,
+    *,
+    calibration_bins: int = 10,
+    calibration_binning: str = "equal_width",
+    log_loss_epsilon: float = 1e-15,
 ) -> EvaluationResult:
-    if not 0.0 <= threshold <= 1.0:
-        raise ValueError("Threshold must be between 0 and 1")
+    if not 0.0 <= threshold <= math.nextafter(1.0, math.inf):
+        raise ValueError("Threshold must lie between 0 and just above 1")
     horizons = {item.horizon for item in all_samples}
     if len(horizons) != 1:
         raise ValueError("Evaluation requires exactly one horizon")
@@ -190,6 +196,14 @@ def evaluate_scored_predictions(
             },
         ),
         predictions=predictions,
+        probability_metrics=calculate_probability_metrics(
+            labels,
+            [item.risk_score for item in predictions],
+            bins=calibration_bins,
+            binning=calibration_binning,
+            epsilon=log_loss_epsilon,
+        ),
+        trajectory_metrics=trajectory_alarm_summary(predictions, all_samples),
     )
 
 

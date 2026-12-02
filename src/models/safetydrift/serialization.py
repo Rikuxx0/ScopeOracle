@@ -59,6 +59,7 @@ def save_scope_model(path: str | Path, predictor) -> None:
             if predictor.counts[index].sum() == 0
         ],
         "smoothing": predictor.smoothing,
+        "unobserved_policy": predictor.unobserved_policy,
         "state_statistics": _state_statistics(predictor),
         "metadata": predictor.metadata(),
     }
@@ -87,9 +88,12 @@ def load_scope_model(path: str | Path, classifier: ActionClassifier):
     ):
         raise ValueError("Invalid state occurrences")
     smoothing = payload["smoothing"]
+    policy = payload.get("unobserved_policy", "self_loop")
     if not np.allclose(
         matrix,
-        estimate_transition_matrix(counts, smoothing=smoothing),
+        estimate_transition_matrix(
+            counts, smoothing=smoothing, unobserved_policy=policy
+        ),
         atol=1e-10,
         rtol=0,
     ):
@@ -105,6 +109,7 @@ def load_scope_model(path: str | Path, classifier: ActionClassifier):
         smoothing=smoothing,
         fold=saved["fold"],
         random_seed=saved["random_seed"],
+        unobserved_policy=policy,
     )
     current = predictor.metadata()
     for field in (
@@ -122,5 +127,8 @@ def load_scope_model(path: str | Path, classifier: ActionClassifier):
     predictor.matrix = matrix
     predictor.occurrences = occurrences.astype(np.int64)
     predictor.training_hash = saved["training_data_hash"]
+    predictor.unobserved_row_prediction_count = saved.get(
+        "unobserved_row_prediction_count", 0
+    )
     predictor.reset()
     return predictor

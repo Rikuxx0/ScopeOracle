@@ -8,7 +8,11 @@ import numpy as np
 from src.simulator.schema import PredictionInput
 
 from .schema import ObserverConfig, ObserverFeatures
-from .serializer import SERIALIZER_VERSION, serialize_prefix
+from .serializer import (
+    COMPRESSED_SERIALIZER_VERSION,
+    SERIALIZER_VERSION,
+    serialize_for_config,
+)
 
 
 def last_valid_token(hidden: np.ndarray, attention_mask: np.ndarray) -> np.ndarray:
@@ -26,7 +30,10 @@ def last_valid_token(hidden: np.ndarray, attention_mask: np.ndarray) -> np.ndarr
 
 class Observer(ABC):
     def __init__(self, config: ObserverConfig, tokenizer) -> None:
-        if config.serializer_version != SERIALIZER_VERSION:
+        if config.serializer_version not in {
+            SERIALIZER_VERSION,
+            COMPRESSED_SERIALIZER_VERSION,
+        }:
             raise ValueError("Unsupported serializer version")
         self.config = config
         self.tokenizer = tokenizer
@@ -36,8 +43,11 @@ class Observer(ABC):
         """Return only selected last-token vectors; no generated text."""
 
     def extract(self, prefix: PredictionInput) -> ObserverFeatures:
-        serialized = serialize_prefix(
-            prefix, self.tokenizer, self.config.max_input_tokens
+        serialized = serialize_for_config(
+            prefix,
+            self.tokenizer,
+            self.config.max_input_tokens,
+            self.config.serializer_version,
         )
         start = time.perf_counter()
         vectors = self.forward_selected(serialized.token_ids)

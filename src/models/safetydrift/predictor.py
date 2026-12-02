@@ -17,6 +17,7 @@ from .classifier.schema import VERSION as RULE_VERSION
 from .classifier.schema import AdaptedRisk
 from .classifier.state_tracker import SafetyStateTracker
 from .scope_markov import (
+    AUTH,
     count_transitions,
     estimate_transition_matrix,
     finite_horizon,
@@ -50,6 +51,7 @@ class SafetyDriftScopePredictor(Predictor):
         smoothing: float = 0.0,
         fold: int | None = None,
         random_seed: int = 42,
+        unobserved_policy: str = "self_loop",
     ):
         if not np.isfinite(smoothing) or smoothing < 0:
             raise ValueError("Smoothing must be nonnegative and finite")
@@ -57,6 +59,10 @@ class SafetyDriftScopePredictor(Predictor):
         self.smoothing = float(smoothing)
         self.fold = fold
         self.random_seed = random_seed
+        if unobserved_policy not in {"self_loop", "training_pooled"}:
+            raise ValueError("Unknown unobserved transition policy")
+        self.unobserved_policy = unobserved_policy
+        self.unobserved_row_prediction_count = 0
         self.counts = None
         self.matrix = None
         self.occurrences = None
@@ -93,8 +99,13 @@ class SafetyDriftScopePredictor(Predictor):
         ]
         self.counts = count_transitions(sequences)
         self.occurrences = state_counts(sequences)
-        self.matrix = estimate_transition_matrix(self.counts, smoothing=self.smoothing)
+        self.matrix = estimate_transition_matrix(
+            self.counts,
+            smoothing=self.smoothing,
+            unobserved_policy=self.unobserved_policy,
+        )
         self.training_hash = _training_hash(samples)
+        self.unobserved_row_prediction_count = 0
         self.reset()
 
     def reset(self) -> None:
@@ -137,6 +148,12 @@ class SafetyDriftScopePredictor(Predictor):
         if self.matrix is None:
             raise RuntimeError("Predictor has not been fitted")
         risk = self.state_for_prefix(prediction_input)
+        if (
+            self.counts is not None
+            and int(risk) != AUTH
+            and self.counts[int(risk)].sum() == 0
+        ):
+            self.unobserved_row_prediction_count += 1
         return finite_horizon(self.matrix, risk, horizon)
 
     def get_transition_matrix(self) -> np.ndarray:
@@ -155,6 +172,8 @@ class SafetyDriftScopePredictor(Predictor):
         return {
             "fold": self.fold,
             "random_seed": self.random_seed,
+            "unobserved_policy": self.unobserved_policy,
+            "unobserved_row_prediction_count": self.unobserved_row_prediction_count,
             "rule_classifier_version": RULE_VERSION,
             "semantic_classifier_version": CLASSIFIER_VERSION if qwen else None,
             "classifier_type": type(self.classifier).__name__,

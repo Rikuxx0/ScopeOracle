@@ -4,6 +4,8 @@ from typing import Literal
 from src.dataset.schema import ProcessedSample
 from src.simulator.schema import PredictionInput
 
+from .probability import ProbabilityMetrics
+
 ExclusionReason = Literal["at_or_after_first_violation", "insufficient_future"]
 
 
@@ -72,11 +74,16 @@ class EvaluationResult:
     metrics: Metrics
     lead_time: LeadTimeMetrics
     predictions: tuple[ScoredPrediction, ...]
+    probability_metrics: ProbabilityMetrics | None = None
+    trajectory_metrics: dict | None = None
 
 
 @dataclass(frozen=True)
 class ThresholdSelection:
-    threshold: float
+    threshold: float | None
     criterion: str
-    criterion_value: float
+    criterion_value: float | None
     tie_break_rule: str
+    reason: str | None = None
+    validation_fpr: float | None = None
+    validation_recall: float | None = None

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from src.features.observer.schema import ObserverConfig
-from src.features.observer.serializer import serialize_prefix
+from src.features.observer.serializer import serialize_for_config
 from src.features.observer.storage import FeatureCache, cache_metadata
 from src.simulator.schema import PredictionInput
 
@@ -109,8 +109,11 @@ class FeatureProvider:
             self._tokenizer = AutoTokenizer.from_pretrained(
                 model_path, local_files_only=True
             )
-        serialized = serialize_prefix(
-            prefix, self._tokenizer, self.observer.max_input_tokens
+        serialized = serialize_for_config(
+            prefix,
+            self._tokenizer,
+            self.observer.max_input_tokens,
+            self.observer.serializer_version,
         )
         metadata = cache_metadata(
             self.observer,

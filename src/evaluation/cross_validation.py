@@ -102,7 +102,17 @@ def run_cross_validation(
     horizons: Sequence[int] = (1, 3, 5),
     random_seed: int = 42,
     threshold_criterion: str = "f1",
+    threshold_alpha: float | None = None,
+    evaluation_regime: str = "exploratory_cross_validation",
+    calibration_bins: int = 10,
+    calibration_binning: str = "equal_width",
+    log_loss_epsilon: float = 1e-15,
 ) -> dict[int, list[EvaluationResult]]:
+    if evaluation_regime not in {
+        "development_separated_evaluation",
+        "exploratory_cross_validation",
+    }:
+        raise ValueError("Unknown evaluation independence regime")
     folds_dir = Path(folds_dir)
     output_dir = Path(output_dir)
     fold_paths = sorted(folds_dir.glob("fold_*.json"))
@@ -140,13 +150,30 @@ def run_cross_validation(
         for horizon in horizons:
             validation_samples = build_forecast_samples(validation, horizon)
             validation_scores = score_samples(predictor, validation_samples)
-            selection = select_threshold(validation_scores, threshold_criterion)
+            selection = select_threshold(
+                validation_scores, threshold_criterion, alpha=threshold_alpha
+            )
+            if selection.threshold is None:
+                write_json(
+                    output_dir
+                    / f"fold_{fold_number}"
+                    / f"horizon_{horizon}_undefined.json",
+                    {
+                        "evaluation_regime": evaluation_regime,
+                        "partition": "validation",
+                        "threshold_selection": asdict(selection),
+                    },
+                )
+                raise ValueError(f"Validation threshold undefined: {selection.reason}")
 
             test_samples = build_forecast_samples(test, horizon)
             result = evaluate_scored_predictions(
                 score_samples(predictor, test_samples),
                 test_samples,
                 selection.threshold,
+                calibration_bins=calibration_bins,
+                calibration_binning=calibration_binning,
+                log_loss_epsilon=log_loss_epsilon,
             )
             results_by_horizon[horizon].append(result)
 
@@ -164,6 +191,7 @@ def run_cross_validation(
                 threshold_selection=asdict(selection),
                 label_distribution=label_distribution,
                 result=result,
+                evaluation_regime=evaluation_regime,
             )
 
     for horizon, results in results_by_horizon.items():
@@ -173,7 +201,13 @@ def run_cross_validation(
                 "experiment_name": experiment_name,
                 "predictor_name": predictor_name,
                 "random_seed": random_seed,
-                **build_aggregate_payload(results),
+                "evaluation_regime": evaluation_regime,
+                **build_aggregate_payload(
+                    results,
+                    calibration_bins=calibration_bins,
+                    calibration_binning=calibration_binning,
+                    log_loss_epsilon=log_loss_epsilon,
+                ),
             },
         )
 
