@@ -1,51 +1,31 @@
 # ScopeOracle
 
-ScopeOracle の現行リポジトリは、ScopeJudge データセットの取得・検証・前処理から、Observer モデル（Qwen3-4B）による Prefix 単位の Hidden States 抽出および抽出済み特徴量キャッシュの保存・検証・取得までを提供するデータ・特徴量抽出基盤である。
+ScopeOracle は、ScopeJudge データセット上の自律型 AI 侵入テストエージェントの実行軌跡に対し、抽出済み Hidden States 上での再構成学習（RMB）と定義済みリスク状態に基づく吸収マルコフ連鎖・3 種類の弱教師あり損失関数を組み合わせた認可境界逸脱予測モデルの基盤・実装リポジトリである。
 
-## 現行リポジトリの役割
+## 構成と役割
 
-1. **ScopeJudge データセットの取得**
-   - `external/scopejudge` および `data/raw/scopejudge.jsonl` を用いた生データの取得・参照
-2. **実行軌跡の検証・前処理**
-   - `src/dataset/`（`loader.py`, `validator.py`, `preprocessor.py`, `labeling.py`, `schema.py`）による ATIF 形式の検証、認可条件（`system_prompt`, `user_intent`）・Event・Tool Call・Observation の抽出、認可境界逸脱 Ground Truth の構築
-3. **Observer への入力構築**
-   - `src/simulator/`（`replay.py`, `schema.py`）による観測済み Prefix（`PredictionInput`）の構築
-   - `src/features/observer/serializer.py` による決定論的 JSON シリアライズ（`v1` / `v2-head-tail`）、チャットテンプレート適用、トークン化および Truncation / 圧縮処理
-4. **Hidden States の抽出**
-   - `src/features/observer/`（`base.py`, `mlx_extractor.py`, `schema.py`）および `configs/traces/observer.yaml` による Qwen3-4B（4-bit MLX）最終トークン Hidden States（Layer 20, 24, 28, 32, 36; 2560 次元, `float32`）の抽出
-5. **抽出済み特徴量の保存・検証・取得**
-   - `src/features/observer/storage.py`（`FeatureCache`）、`feature_provider.py`（`FeatureProvider`）、`manifest.py` による Content-Addressed キャッシュの読み書き、Manifest 管理、および整合性・チェックサム検証
+1. **ScopeJudge データセットの取得・検証・前処理**
+   - `data/raw/scopejudge.jsonl`、`external/scopejudge/`、`src/dataset/`（`loader.py`, `validator.py`, `preprocessor.py`, `labeling.py`, `schema.py`）
+2. **Observer への入力構築と抽出済み Hidden States 管理**
+   - `src/simulator/`（`replay.py`, `schema.py`）による因果的 Prefix 構築
+   - `src/features/observer/`（`base.py`, `mlx_extractor.py`, `serializer.py`, `storage.py`, `feature_provider.py`, `manifest.py`）による保存済み Layer 32（2,560 次元 `float32`）を含む特徴量キャッシュ管理・検証（3,049 件の初回逸脱前 Prefix キャッシュを保持・再抽出なし）
+3. **提案手法（`src/proposed/`）・設計書（`docs/proposed_method_design.md`）**
+   - **Stage 1（RMB: `src/proposed/rmb.py`）**: TRACES 準拠 `MechanismDiscovery`（$d_z=32, K_{\text{mech}}=8, r=4$、89,410 パラメータ）を無教師再構成損失で学習後に凍結
+   - **Stage 2（リスク分類＋吸収マルコフ連鎖: `src/proposed/risk_classifier.py`, `markov.py`, `losses.py`）**: `Linear(16 -> 4)`＋Softmax（68 パラメータ）と 5×5 順序制約付き吸収マルコフ連鎖（20 パラメータ）を 3 種類の損失関数（$\mathcal{L}_1$ 認可境界逸脱予測、$\mathcal{L}_2$ 状態遷移整合性、$\mathcal{L}_3$ リスクランキング）で学習
+   - **学習・出力・混同行列（`src/proposed/pipeline.py`, `evaluator.py`, `experiments/run_proposed.py`）**: `configs/folds/fold_1.json` に従い、Validation のみで閾値を決定して `predictions.jsonl`, `comparison.csv`, `confusion_matrix.json`, `confusion_matrix.png`, `metrics.json` を出力
 
-## 特徴量キャッシュとメタデータ
-
-- **生データ**: `data/raw/scopejudge.jsonl`（100 軌跡 / 4,897 Tool Calls）
-- **ローカル Observer モデル**: `data/models/qwen3-4b-mlx-4bit`（`Qwen/Qwen3-4B-MLX-4bit`）
-- **Feature Cache**: `data/features/traces/observer_cache/`（抽出済み 3,049 件の初回逸脱前 Prefix を含む `.npz` / `.json` ペア）
-- **Manifest・検証台帳**: `results/audit/observer_required_v2_7500.jsonl`、`results/audit/observer_extraction_v2_7500.jsonl`、`results/audit/phase10d0_feature_checksums.jsonl`、`results/audit/phase10d0_cache_integrity.json`、`results/audit/phase10d0_data_leakage.json`
-
-## 主な CLI エントリポイント
+## CLI エントリポイント
 
 ```sh
-# 抽出済み特徴量キャッシュおよびチェックサムの読み取り専用検証
-python -m experiments.phase10c1_observer status
+# 既存キャッシュの整合性および Fold 1 データ対応の読み取り専用確認（学習・推論なし）
+python -m experiments.run_proposed
 python -m experiments.audit_formal_readiness
 
-# Fold 単位のキャッシュ Manifest 生成（再抽出なし）
-python -m experiments.build_traces_manifest --fold 1 --partition train --output /tmp/fold1_train_manifest.json
-
-# トークン長・圧縮・カバレッジ監査（読み取り専用）
-python -m experiments.audit_observer_context
-python -m experiments.audit_observer_compression
-python -m experiments.verify_observer_compression_audit
-python -m experiments.audit_feature_coverage
-
-# Observer 抽出 CLI（新規推論が必要な場合のみ明示実行）
-python -m experiments.phase10c1_observer manifest
-python -m experiments.smoke_traces_observer
-python -m experiments.benchmark_observer_context
+# 正式学習・評価（研究者の別途承認時のみ --allow-formal-experiment を明示して実行）
+python -m experiments.run_proposed --allow-formal-experiment
 ```
 
-## テストと静的検査
+## テスト・静的検査
 
 ```sh
 pytest
@@ -54,6 +34,7 @@ ruff check .
 
 ## 参照資料・アーカイブ
 
+- **設計書**: `docs/proposed_method_design.md`
 - **参照用外部リポジトリ**: `external/scopejudge/`、`external/TRACES/`
 - **既存分割定義**: `configs/split.json`、`configs/folds/fold_1.json` 〜 `fold_5.json`
-- **廃止済み資産の保管**: `archive/pre_cleanup_backup_20261206/`（過去の学習済み Checkpoint、比較実験結果、注釈データ、廃止済みコード・設定・報告書）
+- **廃止済み資産アーカイブ**: `archive/pre_cleanup_backup_20261206/`
