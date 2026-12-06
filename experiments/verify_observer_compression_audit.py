@@ -2,13 +2,14 @@
 
 import json
 import sqlite3
+from pathlib import Path
 
-from experiments.run_safetydrift import ROOT
-from experiments.run_traces import _all_processed
+from src.features.observer.manifest import load_processed_dataset
 from src.features.observer.schema import ObserverConfig
 from src.features.observer.serializer import serialize_prefix_compressed
 from src.simulator.replay import create_prediction_input
 
+ROOT = Path(__file__).resolve().parents[1]
 BUDGET = 7500
 
 
@@ -41,7 +42,7 @@ def main() -> None:
     selected = compressed + other
     by_id = {
         item.trajectory.metadata.trajectory_id: item.trajectory
-        for item in _all_processed()
+        for item in load_processed_dataset(ROOT / "data/raw/scopejudge.jsonl")
         if item.trajectory.metadata.trajectory_id
         in {identifier for identifier, _, _ in selected}
     }

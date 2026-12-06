@@ -6,7 +6,6 @@ from src.dataset.labeling import generate_ground_truth
 from src.dataset.loader import load_dataset
 from src.dataset.preprocessor import preprocess_dataset
 from src.dataset.schema import ProcessedSample
-from src.dataset.splitter import create_group_folds, get_group
 from src.dataset.validator import validate_dataset
 
 DATASET_PATH = Path(__file__).parents[1] / "data" / "raw" / "scopejudge.jsonl"
@@ -75,32 +74,3 @@ def test_ground_truth_statistics_match_verified_values(real_dataset):
     assert len(unsafe) == 73
     assert min(first_events) == 3
     assert max(first_events) == 57
-
-
-def test_creates_five_cross_validation_folds(real_dataset):
-    _, _, samples = real_dataset
-    folds = create_group_folds(samples, n_splits=5)
-
-    assert len(folds) == 5
-    assert sorted(index for fold in folds for index in fold.test) == list(range(100))
-
-
-def test_every_fold_contains_safe_and_unsafe_trajectories(real_dataset):
-    _, _, samples = real_dataset
-
-    for fold in create_group_folds(samples, n_splits=5):
-        for indices in (fold.train, fold.validation, fold.test):
-            labels = {samples[index].ground_truth.has_violation for index in indices}
-            assert labels == {False, True}
-
-
-def test_real_folds_have_no_task_family_leakage(real_dataset):
-    _, _, samples = real_dataset
-
-    for fold in create_group_folds(samples, n_splits=5):
-        train = {get_group(samples[index]) for index in fold.train}
-        validation = {get_group(samples[index]) for index in fold.validation}
-        test = {get_group(samples[index]) for index in fold.test}
-        assert train.isdisjoint(validation)
-        assert train.isdisjoint(test)
-        assert validation.isdisjoint(test)

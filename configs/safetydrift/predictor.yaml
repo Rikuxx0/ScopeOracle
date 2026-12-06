@@ -1,9 +1,0 @@
-fold: 1
-random_seed: 42
-smoothing: 0.0
-classifier_mode: rule
-horizons: [1, 3, 5]
-llm_config: configs/llm/qwen3_4b.yaml
-local_model: data/models/qwen3-4b-mlx-4bit
-prompt: configs/safetydrift/semantic_prompt_v1.txt
-cache: data/cache/safetydrift/semantic.sqlite3

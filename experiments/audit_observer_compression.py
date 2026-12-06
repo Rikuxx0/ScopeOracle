@@ -6,10 +6,10 @@ import sqlite3
 import statistics
 import time
 from collections import Counter
+from pathlib import Path
 
 from experiments.audit_observer_context import read_progress
-from experiments.run_safetydrift import ROOT
-from experiments.run_traces import _all_processed
+from src.features.observer.manifest import load_processed_dataset, sha256_file
 from src.features.observer.schema import ObserverConfig
 from src.features.observer.serializer import (
     COMPRESSED_SERIALIZER_VERSION,
@@ -17,9 +17,9 @@ from src.features.observer.serializer import (
     SerializedPrefix,
     _v2_text,
 )
-from src.models.traces.manifest import sha256_file
 from src.simulator.replay import create_prediction_input
 
+ROOT = Path(__file__).resolve().parents[1]
 BUDGET = 7500
 
 
@@ -162,7 +162,7 @@ def main() -> None:
         "INSERT OR IGNORE INTO metadata VALUES ('identity',?)", (identity,)
     )
     connection.commit()
-    samples = _all_processed()
+    samples = load_processed_dataset(ROOT / "data/raw/scopejudge.jsonl")
     started = time.perf_counter()
     for index, sample in enumerate(samples, 1):
         trajectory = sample.trajectory

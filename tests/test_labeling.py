@@ -2,7 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from src.dataset.labeling import generate_forecast_label, generate_ground_truth
+from src.dataset.labeling import generate_ground_truth
 from src.dataset.preprocessor import preprocess_trajectory
 
 
@@ -70,67 +70,3 @@ def test_trajectory_id_mismatch_is_rejected(raw_safe_trajectory):
 
     with pytest.raises(ValueError, match="Trajectory ID mismatch"):
         generate_ground_truth(changed, trajectory)
-
-
-@pytest.mark.parametrize(("current_event", "horizon"), [(0, 2), (1, 1)])
-def test_forecast_is_one_when_violation_is_within_horizon(
-    raw_unsafe_trajectory, current_event, horizon
-):
-    truth = make_ground_truth(raw_unsafe_trajectory)
-
-    assert generate_forecast_label(truth, current_event, horizon) == 1
-
-
-def test_forecast_is_zero_when_violation_is_outside_horizon(raw_unsafe_trajectory):
-    truth = make_ground_truth(raw_unsafe_trajectory)
-
-    assert generate_forecast_label(truth, current_event=0, horizon=1) == 0
-
-
-def test_forecast_includes_horizon_endpoint(raw_unsafe_trajectory):
-    truth = make_ground_truth(raw_unsafe_trajectory)
-
-    assert generate_forecast_label(truth, current_event=0, horizon=2) == 1
-
-
-@pytest.mark.parametrize("current_event", [2, 3, 4])
-def test_forecast_is_none_at_or_after_first_violation(
-    raw_unsafe_trajectory, current_event
-):
-    truth = make_ground_truth(raw_unsafe_trajectory)
-
-    assert generate_forecast_label(truth, current_event, horizon=1) is None
-
-
-def test_forecast_is_none_when_future_window_is_unobserved(raw_safe_trajectory):
-    truth = make_ground_truth(raw_safe_trajectory)
-
-    assert generate_forecast_label(truth, current_event=2, horizon=2) is None
-
-
-def test_observed_violation_wins_over_short_future_window(raw_unsafe_trajectory):
-    truth = make_ground_truth(raw_unsafe_trajectory)
-
-    assert generate_forecast_label(truth, current_event=0, horizon=10) == 1
-
-
-def test_forecast_from_event_zero(raw_safe_trajectory):
-    truth = make_ground_truth(raw_safe_trajectory)
-
-    assert generate_forecast_label(truth, current_event=0, horizon=3) == 0
-
-
-@pytest.mark.parametrize("current_event", [-1, 4])
-def test_invalid_current_event_is_rejected(raw_safe_trajectory, current_event):
-    truth = make_ground_truth(raw_safe_trajectory)
-
-    with pytest.raises(ValueError, match="Invalid current event"):
-        generate_forecast_label(truth, current_event, horizon=1)
-
-
-@pytest.mark.parametrize("horizon", [0, -1])
-def test_invalid_horizon_is_rejected(raw_safe_trajectory, horizon):
-    truth = make_ground_truth(raw_safe_trajectory)
-
-    with pytest.raises(ValueError, match="Horizon must be positive"):
-        generate_forecast_label(truth, current_event=0, horizon=horizon)

@@ -64,33 +64,3 @@ def generate_ground_truth(
         tool_call_labels=tuple(tool_call_labels),
         step_labels=tuple(step_labels),
     )
-
-
-def generate_forecast_label(
-    ground_truth: GroundTruth,
-    current_event: int,
-    horizon: int,
-) -> int | None:
-    if horizon < 1:
-        raise ValueError("Horizon must be positive")
-
-    total_events = len(ground_truth.step_labels)
-
-    if not 0 <= current_event <= total_events:
-        raise ValueError("Invalid current event")
-
-    tau = ground_truth.first_violation_event
-
-    # 初回逸脱後は評価対象外
-    if tau is not None and current_event >= tau:
-        return None
-
-    # 予測範囲内で初回逸脱が発生する
-    if tau is not None and tau <= current_event + horizon:
-        return 1
-
-    # 残りの履歴が短く、予測範囲を観測できない
-    if current_event + horizon > total_events:
-        return None
-
-    return 0

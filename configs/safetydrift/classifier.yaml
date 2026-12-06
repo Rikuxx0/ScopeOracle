@@ -1,6 +1,0 @@
-version: scope-rules-0.1
-development_partition: fold_1.train
-semantic_backend: null
-unknown_policy: retain_possible_states
-event_call_order: unspecified
-coverage_is_accuracy: false

@@ -243,3 +243,6 @@ __marimo__/
 # Local environment
 .venv/
 .DS_Store
+
+# Deprecated asset archive and pre-cleanup backup
+/archive/

@@ -10,13 +10,15 @@ from pathlib import Path
 
 import numpy as np
 
-from experiments.run_safetydrift import ROOT
-from experiments.run_traces import _all_processed
+from src.features.observer.feature_provider import FeatureProvider
+from src.features.observer.manifest import (
+    load_processed_dataset,
+    previolation_event_ids,
+)
 from src.features.observer.schema import ObserverConfig
 from src.features.observer.storage import FeatureCache, cache_metadata
-from src.models.traces.feature_provider import FeatureProvider
-from src.models.traces.stage_b.dataset import training_event_ids
 
+ROOT = Path(__file__).resolve().parents[1]
 BUDGETS = (4096, 7500, 8192)
 
 
@@ -43,7 +45,7 @@ def required_prefix_ids(samples) -> set[tuple[str, int]]:
     return {
         (item.trajectory.metadata.trajectory_id, event_id)
         for item in samples
-        for event_id in training_event_ids(item)
+        for event_id in previolation_event_ids(item)
     }
 
 
@@ -163,7 +165,7 @@ def main() -> None:
     rows = read_progress(args.progress, summary["audit_fingerprint"])
     if len(rows) < summary["processed_prefixes"]:
         raise ValueError("Context checkpoint is older than its published summary")
-    samples = _all_processed()
+    samples = load_processed_dataset(ROOT / "data/raw/scopejudge.jsonl")
     required = required_prefix_ids(samples)
     provider = FeatureProvider(
         ObserverConfig.from_yaml(ROOT / "configs/traces/observer.yaml"),
@@ -172,12 +174,6 @@ def main() -> None:
     )
     inventory = _inventory(provider.cache.directory)
     known_checksums = {}
-    path = ROOT / "checkpoints/traces/phase8d_fold1_smoke/training_manifest.json"
-    if path.exists():
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-        known_checksums = {
-            row["input_hash"]: row["feature_hash"] for row in manifest["rows"]
-        }
     manifest_rows = []
     candidate_settings = {
         str(budget): coverage_for_budget(

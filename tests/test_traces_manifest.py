@@ -8,8 +8,8 @@ from traces_helpers import DATASET_HASH, SPLIT_HASH, mock_provider
 from src.dataset.labeling import generate_ground_truth
 from src.dataset.preprocessor import preprocess_trajectory
 from src.dataset.schema import ProcessedSample
-from src.models.traces.feature_provider import FeatureProvider
-from src.models.traces.manifest import (
+from src.features.observer.feature_provider import FeatureProvider
+from src.features.observer.manifest import (
     build_manifest,
     load_manifest,
     save_manifest,

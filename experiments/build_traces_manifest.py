@@ -1,16 +1,22 @@
-"""Build a fold-scoped TRACES feature manifest without extracting features."""
+"""Build a fold-scoped Observer feature manifest without extracting features."""
 
 import argparse
 import json
 from pathlib import Path
 
-from experiments.run_safetydrift import ROOT, training_samples
 from src.dataset.loader import load_dataset
 from src.dataset.preprocessor import preprocess_trajectory
-from src.evaluation.cross_validation import load_fold
+from src.features.observer.feature_provider import FeatureProvider
+from src.features.observer.manifest import (
+    build_manifest,
+    load_fold,
+    load_fold_partition_samples,
+    save_manifest,
+    sha256_file,
+)
 from src.features.observer.schema import ObserverConfig
-from src.models.traces.feature_provider import FeatureProvider
-from src.models.traces.manifest import build_manifest, save_manifest, sha256_file
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
@@ -28,7 +34,9 @@ def main() -> None:
     split = load_fold(split_path)
     allowed = set(getattr(split, args.partition))
     if args.partition == "train":
-        samples = training_samples(args.fold)
+        samples = load_fold_partition_samples(
+            ROOT / "data/raw/scopejudge.jsonl", split_path, "train"
+        )
         if args.smoke:
             selected = {"scopejudge-0002", "scopejudge-0015"}
             samples = [

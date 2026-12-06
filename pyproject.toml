@@ -4,13 +4,8 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "datasets>=5.2.0",
-    "matplotlib>=3.11.2",
     "numpy>=2.4.6",
-    "pandas>=3.1.1",
     "pyyaml>=6.0.4",
-    "scikit-learn>=1.9.1",
-    "scipy>=1.17.1",
-    "tqdm>=4.70.1",
 ]
 
 [dependency-groups]
@@ -21,7 +16,10 @@ dev = [
 local-llm = [
     "mlx-lm>=0.32.2",
 ]
-traces = [
-    "safetensors>=0.8.0",
-    "torch",
-]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["external", "archive", ".venv"]
+
+[tool.ruff]
+extend-exclude = ["external", "archive"]

@@ -10,8 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from experiments.run_safetydrift import ROOT
-from experiments.run_traces import _all_processed
+from src.features.observer.feature_provider import FeatureProvider
+from src.features.observer.manifest import load_processed_dataset
 from src.features.observer.schema import ObserverConfig
 from src.features.observer.serializer import (
     COMPRESSED_SERIALIZER_VERSION,
@@ -19,9 +19,9 @@ from src.features.observer.serializer import (
     serialize_prefix_compressed,
 )
 from src.features.observer.storage import cache_metadata
-from src.models.traces.feature_provider import FeatureProvider
 from src.simulator.replay import create_prediction_input
 
+ROOT = Path(__file__).resolve().parents[1]
 AUDIT = ROOT / "results/audit"
 MANIFEST = AUDIT / "observer_required_v2_7500.jsonl"
 SMOKE = AUDIT / "compressed_metal_smoke.json"
@@ -155,7 +155,7 @@ def smoke(rows: list[dict], *, compare_normal: bool) -> None:
     observer = MLXObserver.from_local(provider.observer, ROOT)
     samples = {
         sample.trajectory.metadata.trajectory_id: sample.trajectory
-        for sample in _all_processed()
+        for sample in load_processed_dataset(ROOT / "data/raw/scopejudge.jsonl")
     }
     records = []
     first_vector = None
@@ -308,7 +308,7 @@ def cache_status(rows: list[dict], *, execute: bool) -> None:
     )
     samples = {
         sample.trajectory.metadata.trajectory_id: sample.trajectory
-        for sample in _all_processed()
+        for sample in load_processed_dataset(ROOT / "data/raw/scopejudge.jsonl")
     }
     expected_checksums = (
         {

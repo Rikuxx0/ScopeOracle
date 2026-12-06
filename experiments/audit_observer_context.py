@@ -10,13 +10,16 @@ from pathlib import Path
 
 import numpy as np
 
-from experiments.run_safetydrift import ROOT
-from experiments.run_traces import _all_processed
+from src.features.observer.manifest import (
+    load_fold,
+    load_processed_dataset,
+    sha256_file,
+)
 from src.features.observer.schema import ObserverConfig
 from src.features.observer.serializer import _event_data, _payload
-from src.models.traces.manifest import sha256_file
 from src.simulator.replay import create_prediction_input
 
+ROOT = Path(__file__).resolve().parents[1]
 BUDGETS = (4096, 7500, 8192)
 FORMAT_VERSION = "observer-context-audit-v1"
 
@@ -317,7 +320,7 @@ def main() -> None:
         sha256_file(ROOT / "src/features/observer/serializer.py"),
     )
     store = TokenAuditStore(args.checkpoint, fingerprint)
-    samples = _all_processed()
+    samples = load_processed_dataset(ROOT / "data/raw/scopejudge.jsonl")
     expected = sum(len(sample.trajectory.events) + 1 for sample in samples)
     new_count = 0
     started = time.perf_counter()
@@ -347,8 +350,6 @@ def main() -> None:
                 )
             if args.max_new_prefixes is not None and new_count >= args.max_new_prefixes:
                 break
-        from src.evaluation.cross_validation import load_fold
-
         fold_map = {}
         for index in range(1, 6):
             fold = load_fold(ROOT / f"configs/folds/fold_{index}.json")

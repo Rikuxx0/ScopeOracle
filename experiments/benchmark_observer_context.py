@@ -9,16 +9,18 @@ from pathlib import Path
 
 import numpy as np
 
-from experiments.run_safetydrift import ROOT
-from experiments.run_traces import _all_processed
+from src.features.observer.manifest import (
+    load_processed_dataset,
+    previolation_event_ids,
+)
 from src.features.observer.schema import ObserverConfig
 from src.features.observer.serializer import (
     COMPRESSED_SERIALIZER_VERSION,
     SERIALIZER_VERSION,
 )
-from src.models.traces.stage_b.dataset import training_event_ids
 from src.simulator.replay import create_prediction_input
 
+ROOT = Path(__file__).resolve().parents[1]
 BUDGETS = (4096, 7500, 8192)
 
 
@@ -110,13 +112,13 @@ def main():
     training_ids = set(fold["train"])
     samples = {
         item.trajectory.metadata.trajectory_id: item
-        for item in _all_processed()
+        for item in load_processed_dataset(ROOT / "data/raw/scopejudge.jsonl")
         if item.trajectory.metadata.trajectory_id in training_ids
     }
     allowed = {
         (identifier, event_id)
         for identifier, sample in samples.items()
-        for event_id in training_event_ids(sample)
+        for event_id in previolation_event_ids(sample)
     }
     selected = select_training_prefixes(rows, training_ids, allowed)
     report = {
