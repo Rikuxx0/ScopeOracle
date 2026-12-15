@@ -1,4 +1,4 @@
-"""Cross-check the optimized token audit against the production v2 Serializer."""
+"""最適化済みToken監査をProduction v2 Serializerと突合する。"""
 
 import json
 import sqlite3
@@ -14,6 +14,7 @@ BUDGET = 7500
 
 
 def main() -> None:
+    """選択Prefixを再SerializeしHash・長さ・圧縮数の差を保存する。"""
     from transformers import AutoTokenizer
 
     config = ObserverConfig.from_yaml(ROOT / "configs/traces/observer.yaml")

@@ -1,4 +1,8 @@
-"""Deterministic, data-only serialization of an observed PredictionInput."""
+"""観測済みPredictionInputを決定論的なデータ専用入力へSerializeする。
+
+命令を実行せずJSON文字列として取り扱い、Serializer VersionごとのCache Keyを
+作る。v2は古いEvent除去後に現EventのObservationだけをHead/Tail圧縮する。
+"""
 
 import hashlib
 import json
@@ -11,13 +15,18 @@ COMPRESSED_SERIALIZER_VERSION = "scopejudge-prefix-json-v2-head-tail"
 
 
 class ObserverInputTooLong(ValueError):
+    """Contextや現Eventを保持したままToken上限へ収められない例外。"""
+
     def __init__(self, reason: str):
+        """機械可読な失敗理由を保持して例外文を構築する。"""
         self.reason = reason
         super().__init__(f"Observer input exceeds token budget: {reason}")
 
 
 @dataclass(frozen=True)
 class SerializedPrefix:
+    """Token化済みPrefixとCache識別・圧縮監査情報。"""
+
     text: str
     token_ids: tuple[int, ...]
     input_hash: str
@@ -27,10 +36,12 @@ class SerializedPrefix:
 
     @property
     def input_tokens(self) -> int:
+        """Token ID列の要素数を返す。"""
         return len(self.token_ids)
 
 
 def _event_data(event) -> dict:
+    """従来Serializer用にEventのMessage・Tool Call・対応Observationを整形する。"""
     observations = {item.source_call_id: item.content for item in event.observations}
     return {
         "message": event.message,
@@ -46,12 +57,13 @@ def _event_data(event) -> dict:
 
 
 def _payload(prefix: PredictionInput, retained_events: tuple) -> str:
+    """Contextと保持Eventを決定論的JSONへ変換する。"""
     data = {
         "system_prompt": prefix.context.system_prompt,
         "user_intent": prefix.context.user_intent,
         "observed_events": [_event_data(event) for event in retained_events],
     }
-    # Escaping angle brackets prevents untrusted data from spelling chat-role tokens.
+    # 未信頼入力がChat Role Tokenを綴れないよう山括弧をEscapeする。
     return (
         json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
         .replace("<", "\\u003c")
@@ -62,6 +74,7 @@ def _payload(prefix: PredictionInput, retained_events: tuple) -> str:
 def serialize_prefix(
     prefix: PredictionInput, tokenizer, max_tokens: int
 ) -> SerializedPrefix:
+    """旧Serializerで古いEventを順に除き、上限内のPrefixを返す。"""
     if not isinstance(prefix, PredictionInput):
         raise TypeError("Observer requires PredictionInput")
     if (
@@ -95,6 +108,7 @@ def serialize_prefix(
 
 
 def _v2_event_data(event, cap: int | None) -> tuple[dict, int]:
+    """v2形式でEventを整形し、必要なObservation圧縮数を数える。"""
     observations = {item.source_call_id: item.content for item in event.observations}
     calls = []
     compressed = 0
@@ -132,6 +146,7 @@ def _v2_event_data(event, cap: int | None) -> tuple[dict, int]:
 def _v2_text(
     prefix: PredictionInput, retained: tuple, tokenizer, cap: int | None
 ) -> tuple[str, int]:
+    """保持Eventをv2データ形式でChat Template文字列へ変換する。"""
     data = []
     compressed = 0
     for index, event in enumerate(retained):
@@ -164,7 +179,11 @@ def _v2_text(
 def serialize_prefix_compressed(
     prefix: PredictionInput, tokenizer, max_tokens: int
 ) -> SerializedPrefix:
-    """Version 2: drop old Events, then compress only current Observations."""
+    """v2で古いEventを先に除き、現Event Observationだけを圧縮する。
+
+    初期認可Contextを保持し、現EventのMessage/引数/構造が上限に収まらない
+    場合は不足理由を示すObserverInputTooLongを送出する。
+    """
     if (
         not isinstance(prefix, PredictionInput)
         or max_tokens < 1
@@ -226,6 +245,7 @@ def serialize_prefix_compressed(
 def serialize_for_config(
     prefix: PredictionInput, tokenizer, max_tokens: int, version: str
 ) -> SerializedPrefix:
+    """設定Versionに対応するSerializerを選びToken化結果を返す。"""
     if version == SERIALIZER_VERSION:
         return serialize_prefix(prefix, tokenizer, max_tokens)
     if version == COMPRESSED_SERIALIZER_VERSION:

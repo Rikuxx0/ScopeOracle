@@ -1,4 +1,4 @@
-"""Pinned v2 manifest, bounded Metal smoke, and resumable Observer extraction."""
+"""固定Serializer v2 Manifest、限定Metal検証、再開可能な特徴抽出を管理する。"""
 
 import argparse
 import hashlib
@@ -29,6 +29,7 @@ LEDGER = AUDIT / "observer_extraction_v2_7500.jsonl"
 
 
 def pinned_config() -> ObserverConfig:
+    """Observer Model設定からSerializer v2・7,500 Tokenを固定して返す。"""
     return replace(
         ObserverConfig.from_yaml(ROOT / "configs/traces/observer.yaml"),
         serializer_version=COMPRESSED_SERIALIZER_VERSION,
@@ -37,6 +38,7 @@ def pinned_config() -> ObserverConfig:
 
 
 def _jsonl(path: Path) -> list[dict]:
+    """JSONLファイルを空行を除いて辞書列として読み込む。"""
     return [
         json.loads(line)
         for line in path.read_text(encoding="utf-8").splitlines()
@@ -45,12 +47,14 @@ def _jsonl(path: Path) -> list[dict]:
 
 
 def _key(metadata: dict) -> str:
+    """正規化MetadataのSHA-256 Cache Keyを返す。"""
     return hashlib.sha256(
         json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
 def build_manifest() -> list[dict]:
+    """保存済みToken監査とFold設定から3,049 PrefixのCache Manifestを構築する。"""
     import sqlite3
 
     summary = json.loads((AUDIT / "compression_audit.json").read_text(encoding="utf-8"))
@@ -121,6 +125,7 @@ def build_manifest() -> list[dict]:
 
 
 def compressed_training(rows: list[dict]) -> list[dict]:
+    """Training内でv1不可・v2 Observation圧縮対象となるPrefixを選ぶ。"""
     selected = [
         row
         for row in rows
@@ -134,6 +139,7 @@ def compressed_training(rows: list[dict]) -> list[dict]:
 
 
 def _context_kept(text: str, prefix) -> bool:
+    """Serialize後もSystem PromptとUser Intentの全内容が残るか検証する。"""
     return all(
         json.dumps(value, ensure_ascii=True)
         .replace("<", "\\u003c")
@@ -144,6 +150,7 @@ def _context_kept(text: str, prefix) -> bool:
 
 
 def smoke(rows: list[dict], *, compare_normal: bool) -> None:
+    """Metal上で圧縮対象の限定Forwardと任意の通常Prefix比較を行う。"""
     import mlx.core as mx
 
     if not mx.metal.is_available():
@@ -293,6 +300,7 @@ def smoke(rows: list[dict], *, compare_normal: bool) -> None:
 
 
 def cache_status(rows: list[dict], *, execute: bool) -> None:
+    """必須Cacheを照合し、明示execute時のみ欠損特徴を抽出してLedgerへ記録する。"""
     if execute:
         import mlx.core as mx
 
@@ -412,6 +420,7 @@ def cache_status(rows: list[dict], *, execute: bool) -> None:
 
 
 def main() -> None:
+    """Manifest、限定Smoke、Cache状態、または明示指定抽出のCLIを実行する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("manifest", "smoke", "status", "extract"))
     parser.add_argument("--compare-normal", action="store_true")

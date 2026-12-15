@@ -1,4 +1,8 @@
-"""Content-addressed, pickle-free local feature cache."""
+"""Metadata Hashで識別するpickle不使用のObserver特徴量Cache。
+
+特徴配列はNPZ、設定・入力識別子はJSONで保存し、読み込み時に型、Shape、
+有限値、Metadataを検証する。
+"""
 
 import hashlib
 import json
@@ -18,6 +22,7 @@ def cache_metadata(
     backend_version: str,
     tokenizer_version: str,
 ) -> dict:
+    """モデル・Backend・Serializer・入力条件をCache識別Metadataへ整形する。"""
     return {
         "model_id": config.model_id,
         "model_revision": config.model_revision,
@@ -37,16 +42,31 @@ def cache_metadata(
 
 
 class FeatureCache:
+    """特徴量行列を内容由来Keyで読み書きするローカルCache。
+
+    Metadataが一致しない配列や不正Shapeの値を学習へ渡さない。
+    """
+
     def __init__(self, directory: str | Path) -> None:
+        """Cacheファイルを格納するディレクトリを保持する。"""
         self.directory = Path(directory)
 
     def _paths(self, metadata: dict) -> tuple[Path, Path]:
+        """正規化JSON MetadataのSHA-256に対応するNPZ/JSONパスを返す。"""
         key = hashlib.sha256(
             json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
         return self.directory / f"{key}.npz", self.directory / f"{key}.json"
 
     def load(self, metadata: dict) -> np.ndarray | None:
+        """Metadataが一致する有限なfloat32特徴行列を読み込む。
+
+        Returns:
+            Cache MissならNone、HitならCache内配列の独立コピー。
+
+        Raises:
+            ValueError: Metadata、dtype、Shapeまたは値の有限性が不正な場合。
+        """
         data_path, meta_path = self._paths(metadata)
         if not data_path.exists() or not meta_path.exists():
             return None
@@ -63,6 +83,10 @@ class FeatureCache:
         return matrix
 
     def save(self, metadata: dict, features: ObserverFeatures) -> int:
+        """Observer結果を一時NPZ経由で保存し、保存Byte数を返す。
+
+        Metadata内Input Hashと特徴レコードを照合し、pickle形式は用いない。
+        """
         if features.input_hash != metadata["input_hash"]:
             raise ValueError("Input hash mismatch")
         matrix = features.concatenated(tuple(metadata["layers"])).reshape(

@@ -1,4 +1,4 @@
-"""Read-only Observer cache, checksum, and causal-input audit."""
+"""Observer Cache、Checksum、因果入力の整合性を確認する読み取り専用監査。"""
 
 import argparse
 import hashlib
@@ -27,6 +27,7 @@ CACHE = ROOT / "data/features/traces/observer_cache"
 def verify_cache_row(
     row: dict, config, versions: tuple[str, str], expected: str | None
 ):
+    """Cache Metadata、特徴Shape/dtype、有限値、Layer 32 Checksumを照合する。"""
     metadata = cache_metadata(
         config,
         row["input_hash"],
@@ -67,6 +68,7 @@ def verify_cache_row(
 
 
 def audit(*, reconstruct_inputs: bool) -> dict:
+    """Manifest行とCacheを監査し、必要時に因果入力を再構成して照合する。"""
     manifest = _jsonl(AUDIT / "observer_required_v2_7500.jsonl")
     if len(manifest) != 3049:
         raise ValueError("Expected 3,049 required Prefixes")
@@ -213,6 +215,7 @@ def audit(*, reconstruct_inputs: bool) -> dict:
 
 
 def main() -> None:
+    """Observer正式実験Readiness監査の結果を表示する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reconstruct-inputs", action="store_true")
     args = parser.parse_args()

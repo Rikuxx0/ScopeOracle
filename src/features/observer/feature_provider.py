@@ -1,4 +1,8 @@
-"""Observed-prefix feature access with no implicit model download."""
+"""観測済みPrefix特徴量へのアクセスと明示制御されたCache Miss処理。
+
+既定はCache-onlyで、モデルの自動取得・推論を行わない。Mock利用と、
+明示許可を伴うローカル抽出を分離してManifest生成や学習へ提供する。
+"""
 
 import hashlib
 import importlib.metadata
@@ -16,6 +20,7 @@ from src.simulator.schema import PredictionInput
 
 
 def prefix_hash(prefix: PredictionInput) -> str:
+    """完全な観測済みPrefixを正規化JSON化しSHA-256を返す。"""
     if not isinstance(prefix, PredictionInput) or prefix.current_event != len(
         prefix.events
     ):
@@ -34,6 +39,8 @@ def prefix_hash(prefix: PredictionInput) -> str:
 
 @dataclass(frozen=True)
 class FeatureRecord:
+    """Prefix Hash、特徴量Checksum、任意のベクトルとCache Hit情報を保持する。"""
+
     input_hash: str
     feature_hash: str | None
     vector: np.ndarray | None
@@ -41,7 +48,11 @@ class FeatureRecord:
 
 
 class FeatureProvider:
-    """Cache-only by default; extraction must be explicitly enabled."""
+    """Observer特徴量をCache、明示的抽出、または決定論的Mockから提供する。
+
+    既定 ``cache-only`` は読み取り専用。ローカル抽出には
+    ``extract-on-miss`` と明示許可の両方が必要となる。
+    """
 
     def __init__(
         self,
@@ -54,6 +65,7 @@ class FeatureProvider:
         mock_encoder: Callable[[PredictionInput], np.ndarray] | None = None,
         allow_extraction: bool = False,
     ) -> None:
+        """Provider ModeとLayerを検証し、Cache・遅延ロード状態を初期化する。"""
         if mode not in {"cache-only", "extract-on-miss", "mock"}:
             raise ValueError("Unsupported feature provider mode")
         if layer not in observer.layers:
@@ -86,6 +98,7 @@ class FeatureProvider:
 
     @property
     def identity(self) -> dict:
+        """Manifestへ含めるObserver設定と実行Backend識別情報を返す。"""
         observer = asdict(self.observer)
         observer["layers"] = list(self.observer.layers)
         return {
@@ -97,6 +110,7 @@ class FeatureProvider:
         }
 
     def _serialize(self, prefix: PredictionInput) -> tuple[str, dict | None]:
+        """PrefixのHashとCache Metadataを作る（Mock時はMetadataなし）。"""
         prefix_hash(prefix)
         if self.mode == "mock":
             return prefix_hash(prefix), None
@@ -126,6 +140,7 @@ class FeatureProvider:
     def _record(
         self, input_hash: str, array: np.ndarray | None, hit: bool
     ) -> FeatureRecord:
+        """ベクトルをShape・有限値検証しChecksum付き独立コピーへ変換する。"""
         if array is None:
             return FeatureRecord(input_hash, None, None, False)
         vector = np.asarray(array, dtype=np.float32)
@@ -139,7 +154,7 @@ class FeatureProvider:
         )
 
     def probe(self, prefix: PredictionInput) -> FeatureRecord:
-        """Inspect local cache without extracting hidden states."""
+        """Hidden Stateを抽出せず、Mockまたは既存Cacheだけを検査する。"""
         input_hash, metadata = self._serialize(prefix)
         if self.mode == "mock":
             return self._record(input_hash, self.mock_encoder(prefix), False)
@@ -151,6 +166,7 @@ class FeatureProvider:
         )
 
     def get(self, prefix: PredictionInput) -> FeatureRecord:
+        """特徴を返し、明示許可済みextract-on-miss時のみCacheを補う。"""
         record = self.probe(prefix)
         if record.vector is not None:
             return record

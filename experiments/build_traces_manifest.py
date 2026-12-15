@@ -1,4 +1,4 @@
-"""Build a fold-scoped Observer feature manifest without extracting features."""
+"""Fold/Partitionに限定したObserver Feature Manifestを抽出なしで構築する。"""
 
 import argparse
 import json
@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
+    """Fold/Partitionを検証し、Cache-only Manifestを指定先へ保存する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fold", type=int, required=True)
     parser.add_argument(

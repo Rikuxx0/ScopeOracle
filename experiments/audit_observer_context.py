@@ -1,4 +1,7 @@
-"""Exact local-tokenizer Observer length audit with resumable numeric-only state."""
+"""ローカルTokenizerでObserver入力長を厳密計測し数値のみ再開保存する監査。
+
+軌跡本文やToken IDはCheckpointへ保存せず、Hashと集計値のみ記録する。
+"""
 
 import argparse
 import hashlib
@@ -27,6 +30,7 @@ FORMAT_VERSION = "observer-context-audit-v1"
 def audit_fingerprint(
     config: ObserverConfig, dataset_hash: str, serializer_hash: str
 ) -> str:
+    """Tokenizer監査結果を再利用するための設定Fingerprintを作る。"""
     payload = {
         "version": FORMAT_VERSION,
         "dataset_hash": dataset_hash,
@@ -41,9 +45,13 @@ def audit_fingerprint(
 
 
 class TokenAuditStore:
-    """Only hashes and numeric counts persist; no trajectory text or token IDs."""
+    """Token数とPrefix監査値を再開可能なSQLiteへ保持する。
+
+    保存対象はText Hash、Token数、数値集計のみで、軌跡本文やToken IDは保存しない。
+    """
 
     def __init__(self, path: str | Path, fingerprint: str):
+        """監査DBを開き、Fingerprintが一致するSchemaを準備する。"""
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(self.path)
@@ -70,6 +78,7 @@ class TokenAuditStore:
         self.reused_tokenizations = 0
 
     def count(self, tokenizer, text: str) -> int:
+        """Text Hashによる既存Token数を返し、MissのみTokenizerへ渡す。"""
         key = hashlib.sha256(text.encode("utf-8")).hexdigest()
         row = self.connection.execute(
             "SELECT count FROM token_counts WHERE text_hash=?", (key,)
@@ -83,6 +92,7 @@ class TokenAuditStore:
         return count
 
     def get(self, trajectory_id: str, event_id: int) -> dict | None:
+        """Trajectory/Event Keyの保存済みPrefix監査行を取得する。"""
         row = self.connection.execute(
             "SELECT values_json FROM prefixes WHERE trajectory_id=? AND event_id=?",
             (trajectory_id, event_id),
@@ -90,6 +100,7 @@ class TokenAuditStore:
         return json.loads(row[0]) if row else None
 
     def put(self, trajectory_id: str, event_id: int, values: dict) -> None:
+        """数値監査行をJSONで保存し、進捗をCommitする。"""
         self.connection.execute(
             "INSERT OR REPLACE INTO prefixes VALUES (?,?,?)",
             (trajectory_id, event_id, json.dumps(values, sort_keys=True)),
@@ -97,6 +108,7 @@ class TokenAuditStore:
         self.connection.commit()
 
     def rows(self) -> list[dict]:
+        """保存済みPrefix行をTrajectory/Event順の辞書列として返す。"""
         return [
             dict(trajectory_id=identifier, event_id=event_id, **json.loads(payload))
             for identifier, event_id, payload in self.connection.execute(
@@ -105,11 +117,12 @@ class TokenAuditStore:
         ]
 
     def close(self) -> None:
+        """SQLite接続を閉じる。"""
         self.connection.close()
 
 
 def read_progress(path: str | Path, fingerprint: str) -> list[dict]:
-    """Read a committed snapshot without competing with the active writer."""
+    """Writerと競合せずFingerprint一致のCommit済み進捗を読み取り専用取得する。"""
     connection = sqlite3.connect(f"file:{Path(path)}?mode=ro", uri=True, timeout=30)
     try:
         row = connection.execute(
@@ -128,6 +141,7 @@ def read_progress(path: str | Path, fingerprint: str) -> list[dict]:
 
 
 def _json_component(value) -> str:
+    """監査用JSON成分を安定整形しChat Role記号をEscapeする。"""
     return (
         json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
         .replace("<", "\\u003c")
@@ -136,11 +150,12 @@ def _json_component(value) -> str:
 
 
 def audit_prefix(prefix, tokenizer, store: TokenAuditStore) -> dict:
-    """Compute actual templated lengths for every candidate retained suffix."""
+    """Prefix全体、Context、現Event、候補suffixの実Token長を計測する。"""
     events = prefix.events
     context = prefix.context
 
     def count_payload(retained):
+        """保持EventをChat Templateへ入れToken数と文字列Hashを返す。"""
         text = tokenizer.apply_chat_template(
             [{"role": "user", "content": _payload(prefix, retained)}],
             tokenize=False,
@@ -201,6 +216,7 @@ def audit_prefix(prefix, tokenizer, store: TokenAuditStore) -> dict:
 
 
 def _distribution(values: list[int]) -> dict | None:
+    """整数値列の件数、範囲、平均、分位点をJSON用辞書にする。"""
     if not values:
         return None
     array = np.asarray(values, dtype=np.float64)
@@ -219,6 +235,7 @@ def _distribution(values: list[int]) -> dict | None:
 def summarize_rows(
     rows: list[dict], expected: int, fold_map: dict[str, list[str]]
 ) -> dict:
+    """Prefix監査行を全体・Trajectory・Fold・Budget単位に集約する。"""
     lengths = [row["full_prefix_tokens"] for row in rows]
     by_trajectory = defaultdict(list)
     for row in rows:
@@ -293,6 +310,7 @@ def summarize_rows(
 
 
 def main() -> None:
+    """Token監査を再開し、長さ分布とToken Budget別結果を出力する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--checkpoint",

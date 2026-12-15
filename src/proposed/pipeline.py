@@ -1,4 +1,8 @@
-"""Two-stage training pipeline, validation-only threshold selection, and inference."""
+"""Cache特徴から二段階学習例を構築し、学習・推論・Checkpointを扱う。
+
+Stage 1はRMB再構成学習、Stage 2は固定RMB上の逸脱・遷移・順位学習を行う。
+Validationのみで閾値を選び、Event単位の因果的予測を生成する。
+"""
 
 import json
 from dataclasses import asdict, dataclass
@@ -24,6 +28,12 @@ from .rmb import MechanismDiscovery, RMBConfig, freeze_rmb, rmb_stage_a_loss
 
 @dataclass(frozen=True)
 class NextEventExample:
+    """単一TrajectoryのPrefix特徴と次Event教師値を保持する。
+
+    ``features`` は各予測点時点の特徴列、``targets`` は同長の次Eventラベル。
+    Safe軌跡の終端特徴は遷移整合性用に別フィールドへ置く。
+    """
+
     trajectory_id: str
     features: np.ndarray
     prediction_points: tuple[int, ...]
@@ -34,15 +44,21 @@ class NextEventExample:
 
 
 class ScopeOracleRiskModel(nn.Module):
-    """Frozen RMB + trainable RiskLevelClassifier + AbsorbingMarkovChain (88 Stage-2 params)."""
+    """固定RMB、学習可能Risk Classifier、吸収Markov Chainの統合Model。
+
+    既定Stage 2の学習可能パラメータは88。RMBのGate/Scoreは勾配対象外で、
+    出力には状態確率、逸脱確率、遷移行列を含む。
+    """
 
     def __init__(self, rmb: MechanismDiscovery) -> None:
+        """RMBを受け取り、分類器とMarkov Chainを追加する。"""
         super().__init__()
         self.rmb = rmb
         self.classifier = RiskLevelClassifier(k_mech=rmb.config.k_mech)
         self.markov = AbsorbingMarkovChain()
 
     def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """固定RMBから状態特徴を得て、分類・次Event吸収確率を計算する。"""
         with torch.no_grad():
             rmb_out = self.rmb(x)
             gates = rmb_out["gates"].detach()
@@ -66,7 +82,11 @@ def build_partition_examples(
     *,
     manifest_path: str | Path | None = None,
 ) -> tuple[np.ndarray, list[NextEventExample], dict[str, int]]:
-    """Build Stage-1 matrix and Stage-2 next-event examples strictly from cached features."""
+    """Cache特徴だけからStage 1行列とStage 2次Event例を組み立てる。
+
+    逸脱後Prefixは除外し、Safe終端Prefixは状態遷移整合性用に分離する。
+    Manifestが指定された場合は、そのInput Hashで該当Cacheを直接読み込む。
+    """
     manifest_index: dict[tuple[str, int], str] = {}
     if manifest_path is not None:
         for line in Path(manifest_path).read_text(encoding="utf-8").splitlines():
@@ -82,10 +102,13 @@ def build_partition_examples(
     excluded_post_violation = 0
     excluded_safe_terminal = 0
 
-    for sample in sorted(samples, key=lambda item: item.trajectory.metadata.trajectory_id):
+    for sample in sorted(
+        samples, key=lambda item: item.trajectory.metadata.trajectory_id
+    ):
         traj = sample.trajectory
         truth = sample.ground_truth
         pre_ids = previolation_event_ids(sample)
+        # 初回逸脱より後の状態は予測対象に含めず、将来情報の入力混入を防ぐ。
         excluded_post_violation += (len(traj.events) + 1) - len(pre_ids)
 
         cached_vecs = []
@@ -112,6 +135,7 @@ def build_partition_examples(
             pred_points = pre_ids
             feats = np.stack(cached_vecs, axis=0).astype(np.float32)
             targets = np.zeros(len(pred_points), dtype=np.float32)
+            # tau直前の予測点だけが次Eventで初回逸脱を予測する正例。
             targets[-1] = 1.0
             terminal_feat = None
         else:
@@ -154,7 +178,7 @@ def train_stage1_rmb(
     weight_decay: float = 1e-4,
     seed: int = 42,
 ) -> tuple[MechanismDiscovery, list[dict[str, float]]]:
-    """Train Stage-1 RMB via unsupervised reconstruction, then freeze all weights."""
+    """教師なし再構成損失でStage 1 RMBを学習後、全パラメータを固定する。"""
     torch.manual_seed(seed)
     model = MechanismDiscovery(config or RMBConfig())
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
@@ -171,6 +195,7 @@ def train_stage1_rmb(
             out = model(xb)
             losses = rmb_stage_a_loss(model, out)
             optimizer.zero_grad()
+            # Stage 1の全RMB損失を逆伝播し、勾配Normを制限して更新する。
             losses["total"].backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
@@ -183,6 +208,7 @@ def train_stage1_rmb(
 
 
 def _pad_stage2_batch(examples: list[NextEventExample]) -> dict[str, torch.Tensor]:
+    """不均長Trajectory列をTensor化し有効位置・遷移Pair Maskを作る。"""
     bsz = len(examples)
     max_seq = max(
         len(ex.prediction_points) + (1 if ex.terminal_feature is not None else 0)
@@ -194,8 +220,11 @@ def _pad_stage2_batch(examples: list[NextEventExample]) -> dict[str, torch.Tenso
     valid_mask = torch.zeros(bsz, max_seq, dtype=torch.bool)
     pair_mask = torch.zeros(bsz, max(max_seq - 1, 1), dtype=torch.bool)
     lengths = torch.zeros(bsz, dtype=torch.long)
-    has_violation = torch.tensor([ex.has_violation for ex in examples], dtype=torch.bool)
+    has_violation = torch.tensor(
+        [ex.has_violation for ex in examples], dtype=torch.bool
+    )
 
+    # valid_maskは教師ありPrefix位置、pair_maskは遷移整合性を計算する隣接位置を示す。
     for i, ex in enumerate(examples):
         n_target = len(ex.prediction_points)
         x[i, :n_target] = torch.from_numpy(ex.features)
@@ -203,6 +232,7 @@ def _pad_stage2_batch(examples: list[NextEventExample]) -> dict[str, torch.Tenso
         valid_mask[i, :n_target] = True
         lengths[i] = n_target
         if ex.terminal_feature is not None:
+            # Safe終端状態はラベル位置ではなく、直前状態との遷移比較先として加える。
             x[i, n_target] = torch.from_numpy(ex.terminal_feature)
             pair_mask[i, :n_target] = True
         elif n_target > 1:
@@ -232,7 +262,7 @@ def train_stage2_markov(
     margin: float = 0.2,
     seed: int = 42,
 ) -> tuple[ScopeOracleRiskModel, list[dict[str, float]]]:
-    """Train Stage-2 classifier & Markov chain (88 params) with RMB strictly frozen."""
+    """RMBを固定したままStage 2分類器とMarkov Chainを同時最適化する。"""
     freeze_rmb(rmb)
     torch.manual_seed(seed)
     model = ScopeOracleRiskModel(rmb)
@@ -260,6 +290,7 @@ def train_stage2_markov(
             margin=margin,
         )
         optimizer.zero_grad()
+        # 3損失の加重和をStage 2の学習可能パラメータへ逆伝播させる。
         losses["total"].backward()
         nn.utils.clip_grad_norm_(trainable, 1.0)
         optimizer.step()
@@ -282,7 +313,11 @@ def predict_examples(
     examples: list[NextEventExample],
     threshold: float,
 ) -> list[dict]:
-    """Run causal prefix-level inference (only prediction_point t inputs, never t+1)."""
+    """各予測点のPrefix特徴だけを用いて因果的Event単位推論を行う。
+
+    ``features[t]`` は予測時点tまでの入力であり、次Eventの正解は出力行に
+    評価用として付記されるが、Modelへの入力には渡さない。
+    """
     model.eval()
     rows = []
     for ex in examples:
@@ -312,7 +347,7 @@ def select_validation_threshold(
     model: ScopeOracleRiskModel,
     val_examples: list[NextEventExample],
 ) -> float:
-    """Select binary classification threshold strictly on Validation by maximizing F1."""
+    """Validation予測上でF1最大となる閾値を選ぶ。同率では高い閾値を選択する。"""
     scored = predict_examples(model, val_examples, threshold=0.5)
     y_true = np.array([r["ground_truth_label"] for r in scored], dtype=np.int64)
     y_prob = np.array([r["violation_probability"] for r in scored], dtype=np.float64)
@@ -326,6 +361,7 @@ def select_validation_threshold(
         denom = 2 * tp + fp + fn
         f1 = (2 * tp) / denom if denom > 0 else 0.0
         if f1 > best_f1 or (f1 == best_f1 and thr > best_thresh):
+            # 同一F1候補ではより高い閾値を選ぶ既存の決定規則。
             best_f1, best_thresh = f1, float(thr)
     return best_thresh
 
@@ -336,7 +372,7 @@ def save_proposed_checkpoint(
     *,
     metadata: dict,
 ) -> None:
-    """Persist model tensors with safetensors and metadata as JSON (pickle-free)."""
+    """Model TensorをSafetensors、設定と実験情報をJSONで保存する。"""
     out = Path(directory)
     out.mkdir(parents=True, exist_ok=True)
     save_file(model.state_dict(), str(out / "model.safetensors"))
@@ -350,8 +386,10 @@ def save_proposed_checkpoint(
     )
 
 
-def load_proposed_checkpoint(directory: str | Path) -> tuple[ScopeOracleRiskModel, dict]:
-    """Reload a saved proposed model cleanly without pickle."""
+def load_proposed_checkpoint(
+    directory: str | Path,
+) -> tuple[ScopeOracleRiskModel, dict]:
+    """Safetensors/JSON形式のCheckpointをStrict読み込みして評価モードにする。"""
     base = Path(directory)
     meta = json.loads((base / "metadata.json").read_text(encoding="utf-8"))
     rmb = MechanismDiscovery(RMBConfig(**meta["rmb_config"]))

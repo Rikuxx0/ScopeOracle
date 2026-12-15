@@ -1,4 +1,4 @@
-"""Gated CLI for the minimal ScopeOracle proposed method (Fold 1, cache-only)."""
+"""Fold 1用ScopeOracle Runner。既定はCache-onlyで、学習には明示許可が要る。"""
 
 import argparse
 import json
@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def pinned_observer_config() -> ObserverConfig:
+    """正式Runnerで固定するSerializer v2・7,500 Token設定を返す。"""
     return replace(
         ObserverConfig.from_yaml(ROOT / "configs/traces/observer.yaml"),
         serializer_version=COMPRESSED_SERIALIZER_VERSION,
@@ -32,6 +33,7 @@ def pinned_observer_config() -> ObserverConfig:
 
 
 def main() -> None:
+    """既定でCache確認を行い、許可時のみ学習・評価・Checkpoint保存する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--fold-path", type=Path, default=ROOT / "configs/folds/fold_1.json"

@@ -1,4 +1,7 @@
-"""Bounded Fold 1 Training MLX Observer context comparison (at most 36 forwards)."""
+"""Fold 1 Training限定でObserver Context予算を少数Forward比較するCLI。
+
+実行時もForward上限は36回であり、Validation/Testの内容を利用しない。
+"""
 
 import argparse
 import json
@@ -30,6 +33,7 @@ def select_training_prefixes(
     allowed: set[tuple[str, int]],
     limit: int = 11,
 ) -> list[dict]:
+    """Token長境界と分位点からTraining Prefix候補を決定論的に選ぶ。"""
     candidates = [
         row
         for row in rows
@@ -82,6 +86,7 @@ def select_training_prefixes(
 
 
 def main():
+    """保存済みProgressからPrefixを選び制限付きMLX比較を実行する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--progress", type=Path, default=ROOT / "results/audit/context_progress.sqlite3"

@@ -1,4 +1,8 @@
-"""Backend-independent observer contract and validation."""
+"""Observerの共通契約、Prefix実行、特徴量検証を定義する。
+
+Tokenizerで決定論的に作った入力をBackend固有Forwardへ渡し、指定Layerの
+最終有効Token表現をfloat32のObserverFeaturesとして返す。
+"""
 
 import time
 from abc import ABC, abstractmethod
@@ -16,6 +20,18 @@ from .serializer import (
 
 
 def last_valid_token(hidden: np.ndarray, attention_mask: np.ndarray) -> np.ndarray:
+    """[batch=1, token, hidden]配列からMask上の最後の有効Tokenを抽出する。
+
+    Args:
+        hidden: Observerの隠れ状態配列。
+        attention_mask: ``[1, tokens]`` の有効位置Mask。
+
+    Returns:
+        ``[hidden_size]`` のfloat32ベクトル。
+
+    Raises:
+        ValueError: Shape不一致または有効Tokenがない場合。
+    """
     if (
         hidden.ndim != 3
         or hidden.shape[0] != 1
@@ -29,7 +45,18 @@ def last_valid_token(hidden: np.ndarray, attention_mask: np.ndarray) -> np.ndarr
 
 
 class Observer(ABC):
+    """Backend非依存のHidden State抽出基底クラス。
+
+    Args:
+        config: Model、Layer、Serializer、入力長の固定設定。
+        tokenizer: 入力テンプレートとToken化を担うTokenizer。
+
+    サブクラスは ``forward_selected`` のみを実装し、生成テキストではなく
+    選択Layerの最終Tokenベクトルを返す。
+    """
+
     def __init__(self, config: ObserverConfig, tokenizer) -> None:
+        """設定とTokenizerを保持し、Serializer Versionを検証する。"""
         if config.serializer_version not in {
             SERIALIZER_VERSION,
             COMPRESSED_SERIALIZER_VERSION,
@@ -40,9 +67,25 @@ class Observer(ABC):
 
     @abstractmethod
     def forward_selected(self, token_ids: tuple[int, ...]) -> dict[int, np.ndarray]:
-        """Return only selected last-token vectors; no generated text."""
+        """選択Layerの最終Token表現だけを計算するBackend契約。
+
+        Args:
+            token_ids: 1 Prefixを表すToken ID列。
+
+        Returns:
+            Layer番号をキー、``[hidden_size]`` ベクトルを値とする辞書。
+            生成テキストは返さない。
+        """
 
     def extract(self, prefix: PredictionInput) -> ObserverFeatures:
+        """PrefixをSerializeし、Forwardと特徴量の有限値・Shapeを検証する。
+
+        Args:
+            prefix: Ground Truthや未来Eventを含まない観測済み入力。
+
+        Returns:
+            各設定Layerのfloat32ベクトル、入力Hash、Token数、時間をまとめた値。
+        """
         serialized = serialize_for_config(
             prefix,
             self.tokenizer,

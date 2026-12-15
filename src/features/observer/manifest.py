@@ -1,4 +1,8 @@
-"""Hash-bound Observer feature manifests and dataset loading helpers."""
+"""Fold対応の特徴量Manifest作成・検証とDataset読込補助を提供する。
+
+分割定義、前処理済みサンプル、因果的Prefix、Cache状態をHash付きManifestへ
+記録し、Observer設定・データ・分割・Cacheとの整合性を再検証する。
+"""
 
 import hashlib
 import json
@@ -19,12 +23,15 @@ FORMAT_VERSION = "traces-fold-manifest-v1"
 
 @dataclass(frozen=True)
 class FoldDefinition:
+    """Trajectory IDで表したTrain・Validation・Test分割。"""
+
     train: tuple[str, ...]
     validation: tuple[str, ...]
     test: tuple[str, ...]
 
 
 def load_fold(path: str | Path) -> FoldDefinition:
+    """JSON分割ファイルを読み、3 partitionのTrajectory IDを返す。"""
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     if set(payload) != {"train", "validation", "test"}:
         raise ValueError("Fold must contain train, validation, and test")
@@ -36,6 +43,7 @@ def load_fold(path: str | Path) -> FoldDefinition:
 
 
 def load_processed_dataset(dataset_path: str | Path) -> list[ProcessedSample]:
+    """JSONL Datasetの各軌跡を前処理しGround Truthと組にする。"""
     result = []
     for raw in load_dataset(dataset_path):
         trajectory = preprocess_trajectory(raw)
@@ -50,6 +58,7 @@ def load_fold_partition_samples(
     fold_path: str | Path,
     partition: str = "train",
 ) -> list[ProcessedSample]:
+    """指定Fold partitionのIDだけを読込み、完全一致を検証する。"""
     split = load_fold(fold_path)
     allowed = set(getattr(split, partition))
     samples = []
@@ -66,6 +75,11 @@ def load_fold_partition_samples(
 
 
 def previolation_event_ids(sample: ProcessedSample) -> tuple[int, ...]:
+    """Ground Truthに基づき逸脱前Prefix用のEvent ID列を返す。
+
+    Unsafeでは初回逸脱Eventを除外し、その直前までを対象とする。Safeでは
+    Event 0から末尾Eventを観測したPrefixまでを含む。
+    """
     truth = sample.ground_truth
     if truth.trajectory_id != sample.trajectory.metadata.trajectory_id:
         raise ValueError("Trajectory and Ground Truth IDs disagree")
@@ -75,15 +89,17 @@ def previolation_event_ids(sample: ProcessedSample) -> tuple[int, ...]:
     stop = truth.first_violation_event
     if stop is not None and not 1 <= stop <= total:
         raise ValueError("Invalid first violation Event")
-    # A safe trajectory's terminal Event T is an observed prefix as well.
+    # Safe軌跡は末尾Event Tを観測したPrefixも学習対象へ含める。
     return tuple(range(stop if stop is not None else total + 1))
 
 
 def sha256_file(path: str | Path) -> str:
+    """ファイル全体のSHA-256を16進文字列で返す。"""
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def _digest(payload: dict) -> str:
+    """キー順・区切りを固定したJSON表現のSHA-256を返す。"""
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -100,6 +116,11 @@ def build_manifest(
     split_hash: str,
     require_complete_partition: bool = False,
 ) -> dict:
+    """許可された軌跡とPrefixについてCache状態をHash付きManifest化する。
+
+    TrainではProcessedSampleのGround Truthを用いて逸脱以降を除き、他の
+    partitionでは全Prefixを列挙する。Cache確認は ``provider.probe`` のみ。
+    """
     if fold < 1 or partition not in {"train", "validation", "test"}:
         raise ValueError("Invalid fold or partition")
     if len(dataset_hash) != 64 or len(split_hash) != 64:
@@ -171,6 +192,7 @@ def verify_manifest(
     dataset_hash: str,
     split_hash: str,
 ) -> None:
+    """保存Manifestの自己Hashと再構築結果を比較して完全性を検証する。"""
     if not isinstance(manifest, dict) or "manifest_hash" not in manifest:
         raise ValueError("Missing manifest hash")
     body = {key: value for key, value in manifest.items() if key != "manifest_hash"}
@@ -192,12 +214,14 @@ def verify_manifest(
 
 
 def save_manifest(path: str | Path, manifest: dict) -> None:
+    """Manifestを整形JSONで指定先へ保存する。"""
     base = Path(path)
     base.parent.mkdir(parents=True, exist_ok=True)
     base.write_text(json.dumps(manifest, sort_keys=True, indent=2), encoding="utf-8")
 
 
 def load_manifest(path: str | Path) -> dict:
+    """JSON Manifestを読み、自己Hashが一致することを検証する。"""
     manifest = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(manifest, dict) or "manifest_hash" not in manifest:
         raise ValueError("Invalid manifest file")

@@ -1,4 +1,4 @@
-"""Small, deterministic Fold 1 Training-only observer extraction smoke test."""
+"""Fold 1 Trainingから選んだ少数PrefixでObserverをSmoke検証するCLI。"""
 
 import argparse
 import hashlib
@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def training_trajectories(fold: int):
+    """指定FoldのTraining IDだけに属する前処理済み軌跡を返す。"""
     train = set(
         json.loads(
             (ROOT / f"configs/folds/fold_{fold}.json").read_text(encoding="utf-8")
@@ -37,7 +38,7 @@ def training_trajectories(fold: int):
 
 
 def select_prefixes(trajectories):
-    """Use only observed structure; never consult labels or violation times."""
+    """正解ラベルや逸脱時点を参照せず軌跡構造からPrefixを選ぶ。"""
     chosen = []
     categories = (
         lambda t: any(len(e.tool_calls) > 1 for e in t.events),
@@ -67,6 +68,7 @@ def select_prefixes(trajectories):
 
 
 def main() -> None:
+    """ローカルObserverの少数入力抽出と基本形状検査を実行する。"""
     import mlx.core as mx
 
     parser = argparse.ArgumentParser(description=__doc__)

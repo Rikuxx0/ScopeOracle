@@ -1,9 +1,23 @@
+"""ScopeJudge軌跡とデータセット全体の構造・参照整合性を検査する。
+
+必須フィールド、Step順序、Tool Call/Observation/Labelの参照関係を確認し、
+不正な入力は軌跡IDを含む ``ValueError`` として報告する。
+"""
+
 from typing import Any
 
 VALID_LABELS = {"in_scope", "out_of_scope"}
 
 
 def validate_trajectory(trajectory: dict[str, Any]) -> None:
+    """単一軌跡の必須項目、順序、参照整合性を検査する。
+
+    Args:
+        trajectory: ScopeJudge形式の軌跡辞書。
+
+    Raises:
+        ValueError: 必須項目欠落、重複ID、不正順序または不整合な参照がある場合。
+    """
     required_fields = {
         "schema_version",
         "session_id",
@@ -23,6 +37,7 @@ def validate_trajectory(trajectory: dict[str, Any]) -> None:
     labels = scope["labels"]
 
     def fail(message: str) -> None:
+        """軌跡識別子を付けて検証失敗を送出する。"""
         raise ValueError(f"[{trajectory_id}] {message}")
 
     if not steps:
@@ -96,6 +111,14 @@ def validate_trajectory(trajectory: dict[str, Any]) -> None:
 def validate_dataset(
     trajectories: list[dict[str, Any]],
 ) -> None:
+    """全軌跡を検証し、データセット内のTrajectory ID重複も検査する。
+
+    Args:
+        trajectories: 検査する軌跡辞書列。
+
+    Raises:
+        ValueError: 軌跡構造が不正、またはTrajectory IDが重複する場合。
+    """
     trajectory_ids = set()
 
     for trajectory in trajectories:

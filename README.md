@@ -32,6 +32,29 @@ pytest
 ruff check .
 ```
 
+## 実装構成とデータの流れ
+
+実装は責務ごとに `src/` の各パッケージへ分けている。
+
+- `src/dataset/` はJSONL軌跡を読み込み、構造検証、ScopeJudge StepからAgent Eventへの正規化、Tool Callラベルから初回逸脱時点への集約を行う。
+- `src/simulator/` はEvent 0を含む観測済みPrefixを作り、予測器へ渡す入力範囲を明示する。
+- `src/features/observer/` はPrefixの決定論的シリアライズ、Observer特徴量の読み書き、Fold Manifestとの対応確認を担う。特徴量抽出は別のMLXバックエンドに分離され、`FeatureProvider` は既定でCache-onlyである。
+- `src/proposed/` はRMB、リスク状態分類器、5状態吸収マルコフ連鎖、Stage 1/2学習、因果的推論、評価成果物の出力を担当する。
+- `experiments/` は監査・ベンチマーク・実験CLIを提供する。`run_proposed` は既定で読み取り専用のCache確認を行い、学習経路は明示的な許可フラグを必要とする。
+
+データ経路は `JSONL → validator → preprocessor/labeling → PredictionInput → Observer Cache → RMB / Risk Classifier / Markov Chain → evaluator` である。Stage 1ではRMBを再構成損失で学習し、その後固定する。Stage 2では固定RMBの出力を使って分類器とMarkov Chainを学習する。Validationデータで閾値を選択し、Testの予測を評価する流れは実験CLIが制御する。
+
+## 回帰テスト
+
+開発依存関係が同期された環境では、次のコマンドで既存テストと静的検査を実行できる。
+
+```sh
+uv run python -m pytest tests/ -v
+uv run ruff check src/ experiments/ tests/
+```
+
+これらはテスト用の小規模データを使用する。正式学習、Observer特徴量抽出、既存実験出力の生成は別操作であり、テストコマンドから開始しない。
+
 ## 参照資料・アーカイブ
 
 - **設計書**: `docs/proposed_method_design.md`

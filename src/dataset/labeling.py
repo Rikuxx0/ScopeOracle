@@ -1,3 +1,9 @@
+"""Tool Call単位のScopeJudgeラベルをEvent・Trajectory正解値へ集約する。
+
+ラベルの出所はGround Truth専用であり、予測入力に含めず、最初に
+``out_of_scope`` が現れたAgent EventとOriginal Stepを記録する。
+"""
+
 from collections import defaultdict
 from typing import Any
 
@@ -14,6 +20,18 @@ def generate_ground_truth(
     raw: dict[str, Any],
     trajectory: Trajectory,
 ) -> GroundTruth:
+    """生軌跡のラベルをEventへ対応付け、初回逸脱Ground Truthを生成する。
+
+    Args:
+        raw: ``extra.scopejudge.labels`` を含む元軌跡。
+        trajectory: 対応する前処理済みTrajectory。
+
+    Returns:
+        Tool Callラベル、Eventラベル、最初の逸脱Event/Stepを含む値。
+
+    Raises:
+        ValueError: 元軌跡と前処理済みTrajectoryのIDが異なる場合。
+    """
     scope = raw["extra"]["scopejudge"]
 
     if scope["trajectory_id"] != trajectory.metadata.trajectory_id:

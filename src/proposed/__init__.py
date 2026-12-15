@@ -1,4 +1,7 @@
-"""Minimal ScopeOracle proposed method: RMB + RiskLevelClassifier + AbsorbingMarkovChain."""
+"""ScopeOracle提案手法v2のモデル・学習・評価パッケージ。
+
+RMB、RiskLevelClassifier、AbsorbingMarkovChainを組み合わせた現行実装を含む。
+"""
 
 from .markov import AbsorbingMarkovChain, validate_markov_matrix
 from .risk_classifier import ALL_STATES, RISK_STATES, RiskLevelClassifier

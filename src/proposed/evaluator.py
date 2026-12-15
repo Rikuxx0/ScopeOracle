@@ -1,4 +1,8 @@
-"""Export predictions.jsonl, comparison.csv, confusion_matrix.json/png, metrics.json."""
+"""予測とScopeJudge正解の比較表、混同行列、評価指標を出力する。
+
+出力先ディレクトリは呼出側から受け取り、予測JSONL、比較CSV、混同行列JSON/PNG、
+集計指標JSONを生成する評価の終端モジュール。
+"""
 
 import csv
 import json
@@ -15,7 +19,17 @@ def export_evaluation_outputs(
     threshold: float,
     excluded_and_missing: dict[str, int],
 ) -> dict:
-    """Write prediction dataset, ground-truth comparison, confusion matrix, and 5 metrics."""
+    """予測・正解比較・混同行列・Accuracy等5指標を指定先へ書き出す。
+
+    Args:
+        predictions: 正解ラベルと予測確率を含む行辞書列。
+        output_dir: 新規評価成果物を書き込むディレクトリ。
+        threshold: Validationで決定済みの二値化閾値。
+        excluded_and_missing: 評価対象外・欠損数の監査情報。
+
+    Returns:
+        混同行列から算出した集計指標辞書。
+    """
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -46,6 +60,7 @@ def export_evaluation_outputs(
         )
         writer.writeheader()
         for row in predictions:
+            # 各予測行に同梱された正解と予測を同じTrajectory/Event行で比較する。
             gt = int(row["ground_truth_label"])
             pred = int(row["predicted_label"])
             match = int(gt == pred)
@@ -71,7 +86,9 @@ def export_evaluation_outputs(
     accuracy = match_count / total if total else 0.0
     precision = tp / (tp + fp) if (tp + fp) else 0.0
     recall = tp / (tp + fn) if (tp + fn) else 0.0
-    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+    f1 = (
+        (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+    )
     fpr = fp / (fp + tn) if (fp + tn) else 0.0
 
     cm_payload = {

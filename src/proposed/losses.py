@@ -1,4 +1,8 @@
-"""Three weakly-supervised Stage-2 losses: L1 prediction, L2 consistency, L3 ranking."""
+"""Stage 2の逸脱予測・状態遷移整合性・リスク順位損失を実装する。
+
+各LossはMask付き次Event BCE、非逸脱状態間の対称JS距離、初回逸脱前の
+Margin順位項であり、重み付き和をPipelineへ返す。
+"""
 
 import torch
 from torch.nn import functional as F
@@ -12,7 +16,11 @@ def authorization_prediction_loss(
     pos_weight: float = 1.0,
     eps: float = 1e-7,
 ) -> torch.Tensor:
-    """L1: Masked next-event BCE; only t = tau - 1 is positive (1), t < tau - 1 is 0."""
+    """L1: 有効Prefixだけを対象に初回逸脱Eventの次Event BCEを計算する。
+
+    ``probs``、``targets``、``valid_mask`` は同一Shape ``[batch,time]``。
+    Mask外のPaddingは損失集約から除く。
+    """
     if probs.shape != targets.shape or probs.shape != valid_mask.shape:
         raise ValueError("probs, targets, and valid_mask must share shape")
     if valid_mask.dtype != torch.bool:
@@ -23,6 +31,7 @@ def authorization_prediction_loss(
     smooth = (probs + eps) / (1.0 + 2.0 * eps)
     pos_term = -pos_weight * targets * torch.log(smooth)
     neg_term = -(1.0 - targets) * torch.log1p(-smooth)
+    # 不均長BatchのPaddingを除外して有効Prefix数で平均する。
     return (pos_term + neg_term)[valid_mask].sum() / count
 
 
@@ -33,7 +42,11 @@ def transition_consistency_loss(
     *,
     eps: float = 1e-7,
 ) -> torch.Tensor:
-    """L2: Symmetric JS divergence between p_t Q / Z and p_{t+1} on non-violated pairs."""
+    """L2: 非逸脱隣接Pairの予測状態分布と次時点分布の対称JS距離。
+
+    入力 ``risk_probs`` は ``[batch,time,state]``、遷移行列部分 ``q_submatrix``
+    は一時状態間遷移、``pair_mask`` は損失対象の隣接時点を示す。
+    """
     if risk_probs.ndim != 3:
         raise ValueError("risk_probs must have shape [batch, time, num_risk_states]")
     if risk_probs.size(1) <= 1 or not pair_mask.any():
@@ -42,6 +55,7 @@ def transition_consistency_loss(
     p_next_obs = risk_probs[:, 1:, :]
 
     unnorm = p_t @ q_submatrix
+    # 吸収先を除いた一時状態遷移後に残る確率質量で条件付き正規化する。
     p_next_pred = unnorm / (unnorm.sum(dim=-1, keepdim=True) + eps)
 
     p1 = p_next_pred[pair_mask].clamp(min=eps)
@@ -50,6 +64,7 @@ def transition_consistency_loss(
     p2 = p2 / p2.sum(dim=-1, keepdim=True)
     m = 0.5 * (p1 + p2)
 
+    # 共通平均分布mへの両方向KLの平均で対称Jensen–Shannon距離を作る。
     kl_1 = (p1 * (torch.log(p1) - torch.log(m))).sum(dim=-1)
     kl_2 = (p2 * (torch.log(p2) - torch.log(m))).sum(dim=-1)
     return 0.5 * (kl_1 + kl_2).mean()
@@ -63,7 +78,7 @@ def risk_ranking_loss(
     early_frac: float = 0.5,
     margin: float = 0.2,
 ) -> torch.Tensor:
-    """L3: Auxiliary margin hinge q_{tau-1} > mean(q_early) without global monotonicity."""
+    """L3: 逸脱軌跡で後半確率が初期平均をMargin分だけ上回る補助損失。"""
     losses = []
     for i in range(probs.size(0)):
         if not bool(has_violation[i].item()):
@@ -97,7 +112,7 @@ def compute_stage2_total_loss(
     pos_weight: float = 1.0,
     margin: float = 0.2,
 ) -> dict[str, torch.Tensor]:
-    """Compute L_total = lambda1 * L1 + lambda2 * L2 + lambda3 * L3."""
+    """L1・L2・L3を指定係数で加重合算し各成分を返す。"""
     l1 = authorization_prediction_loss(
         probs, targets, valid_mask, pos_weight=pos_weight
     )

@@ -1,4 +1,4 @@
-"""Read-only Observer feature-key coverage for draft context budgets."""
+"""候補Context長ごとのObserver Cache Key充足状況を集計する読み取り監査。"""
 
 import argparse
 import hashlib
@@ -23,11 +23,13 @@ BUDGETS = (4096, 7500, 8192)
 
 
 def _record_manifest(rows: list[dict] | None, entry: dict, status: str) -> None:
+    """Manifest出力が有効な場合に状態付き監査行を追加する。"""
     if rows is not None:
         rows.append({**entry, "status": status})
 
 
 def _inventory(cache_dir: Path) -> dict[str, list[dict]]:
+    """JSON Metadataから入力Hash別Cache候補を読み取り専用で索引化する。"""
     by_input = {}
     for path in cache_dir.glob("*.json"):
         try:
@@ -42,6 +44,7 @@ def _inventory(cache_dir: Path) -> dict[str, list[dict]]:
 
 
 def required_prefix_ids(samples) -> set[tuple[str, int]]:
+    """初回逸脱前に必要な(軌跡ID, Event ID)集合を返す。"""
     return {
         (item.trajectory.metadata.trajectory_id, event_id)
         for item in samples
@@ -58,6 +61,7 @@ def coverage_for_budget(
     known_checksums: dict[str, str],
     manifest_rows: list[dict] | None = None,
 ) -> dict:
+    """指定Token予算の必須Prefix Cacheを検査しHit/Miss等の件数を返す。"""
     config = replace(provider.observer, max_input_tokens=budget)
     cache = FeatureCache(provider.cache.directory)
     counts = Counter()
@@ -143,6 +147,7 @@ def coverage_for_budget(
 
 
 def main() -> None:
+    """保存済み監査とCacheだけから予算別Coverage結果を出力する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--context", type=Path, default=ROOT / "results/audit/context_length.json"

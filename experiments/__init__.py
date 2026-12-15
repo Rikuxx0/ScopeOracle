@@ -1,1 +1,4 @@
-"""Reproducible experiment entry points."""
+"""監査、Observer検証、正式Runnerの再現可能な実験入口。
+
+各CLIは実行モードを明示し、読み取り専用監査と書込み処理を分ける。
+"""

@@ -1,4 +1,4 @@
-"""Token-only, resumable v2 Serializer audit; no Observer forward pass."""
+"""Observer Forwardを行わず、v2 SerializerのToken圧縮状態を再開監査する。"""
 
 import hashlib
 import json
@@ -24,10 +24,9 @@ BUDGET = 7500
 
 
 def serialize_with_audit_hint(prefix, tokenizer, max_tokens: int, hint: int | None):
-    """Exact v2 result, starting the drop search near Phase 10-A's v1 answer.
+    """旧監査の候補を起点にv2の厳密な最小Drop Prefixを探索する。
 
-    Searching backwards after a fitting hint preserves the v2 first-fit rule,
-    even if the extra Call IDs change tokenizer boundary behavior.
+    v1で収まった位置の近傍から探し、Token境界差があってもv2のfirst-fit規則を維持する。
     """
     events = prefix.events
     maximum = len(events) - 1 if events else 0
@@ -35,6 +34,7 @@ def serialize_with_audit_hint(prefix, tokenizer, max_tokens: int, hint: int | No
     cache = {}
 
     def encoded(dropped: int):
+        """Drop数ごとのTemplate文字列とToken IDを局所Cacheする。"""
         if dropped not in cache:
             text, _ = _v2_text(prefix, events[dropped:], tokenizer, None)
             cache[dropped] = (
@@ -116,6 +116,7 @@ def serialize_with_audit_hint(prefix, tokenizer, max_tokens: int, hint: int | No
 
 
 def main() -> None:
+    """保存済みToken監査を基準に、全Prefixのv2圧縮結果を再開計算する。"""
     from transformers import AutoTokenizer
 
     previous = json.loads(

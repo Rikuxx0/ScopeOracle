@@ -63,7 +63,9 @@ def test_exact_parameter_counts():
 
 def test_rmb_stage_a_forward_qr_and_loss():
     torch.manual_seed(0)
-    rmb = MechanismDiscovery(RMBConfig(input_dim=16, z_dim=8, k_mech=4, subspace_rank=2))
+    rmb = MechanismDiscovery(
+        RMBConfig(input_dim=16, z_dim=8, k_mech=4, subspace_rank=2)
+    )
     x = torch.randn(6, 16)
     out = rmb(x)
     assert out["z"].shape == (6, 8)
@@ -78,7 +80,9 @@ def test_rmb_stage_a_forward_qr_and_loss():
 
     losses = rmb_stage_a_loss(rmb, out)
     losses["total"].backward()
-    assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in rmb.parameters())
+    assert all(
+        p.grad is not None and torch.isfinite(p.grad).all() for p in rmb.parameters()
+    )
 
 
 def test_risk_classifier_uses_only_gates_and_scores():
@@ -113,7 +117,9 @@ def test_absorbing_markov_invariants_and_ordered_absorption():
 
 
 def test_stage2_loss_gradient_propagation_and_non_monotonic_tolerance():
-    rmb = MechanismDiscovery(RMBConfig(input_dim=16, z_dim=8, k_mech=4, subspace_rank=2))
+    rmb = MechanismDiscovery(
+        RMBConfig(input_dim=16, z_dim=8, k_mech=4, subspace_rank=2)
+    )
     freeze_rmb(rmb)
     model = ScopeOracleRiskModel(rmb)
 
@@ -191,7 +197,9 @@ def test_next_event_labels_strictly_mark_only_tau_minus_1(
 
     # raw_unsafe_trajectory has first_violation_event == 2 -> pre_ids = (0, 1); only t=1 predicts violation!
     # raw_safe_trajectory has 3 events -> pre_ids = (0, 1, 2, 3); 0,1,2 predict Event 1,2,3 (all 0.0)
-    observer = ObserverConfig("m", "r", "local", layers=(32,), hidden_size=8, max_input_tokens=128)
+    observer = ObserverConfig(
+        "m", "r", "local", layers=(32,), hidden_size=8, max_input_tokens=128
+    )
     provider = FeatureProvider(
         observer,
         mode="mock",
@@ -223,7 +231,9 @@ def test_synthetic_end_to_end_pipeline_and_export(tmp_path):
     rng = np.random.default_rng(7)
     cfg = RMBConfig(input_dim=16, z_dim=8, k_mech=4, subspace_rank=2)
 
-    def make_examples(n_safe: int, n_unsafe: int, prefix: str) -> list[NextEventExample]:
+    def make_examples(
+        n_safe: int, n_unsafe: int, prefix: str
+    ) -> list[NextEventExample]:
         items = []
         for idx in range(n_safe):
             feats = rng.normal(-0.5, 0.3, size=(4, 16)).astype(np.float32)
@@ -260,11 +270,17 @@ def test_synthetic_end_to_end_pipeline_and_export(tmp_path):
     test_ex = make_examples(2, 2, "te")
     x_train = np.concatenate(
         [ex.features for ex in train_ex]
-        + [ex.terminal_feature[None, :] for ex in train_ex if ex.terminal_feature is not None],
+        + [
+            ex.terminal_feature[None, :]
+            for ex in train_ex
+            if ex.terminal_feature is not None
+        ],
         axis=0,
     )
 
-    rmb, rmb_hist = train_stage1_rmb(x_train, config=cfg, epochs=3, batch_size=8, seed=7)
+    rmb, rmb_hist = train_stage1_rmb(
+        x_train, config=cfg, epochs=3, batch_size=8, seed=7
+    )
     assert len(rmb_hist) == 3
     before_bytes = rmb.encoder[1].weight.detach().cpu().numpy().tobytes()
 
@@ -297,7 +313,9 @@ def test_synthetic_end_to_end_pipeline_and_export(tmp_path):
 
     jsonl_rows = [
         json.loads(line)
-        for line in (tmp_path / "results" / "predictions.jsonl").read_text().splitlines()
+        for line in (tmp_path / "results" / "predictions.jsonl")
+        .read_text()
+        .splitlines()
         if line
     ]
     assert len(jsonl_rows) == 16
@@ -336,7 +354,10 @@ DATASET_PATH = ROOT / "data/raw/scopejudge.jsonl"
 FOLD1_PATH = ROOT / "configs/folds/fold_1.json"
 
 
-@pytest.mark.skipif(not DATASET_PATH.is_file() or not FOLD1_PATH.is_file(), reason="Real dataset unavailable")
+@pytest.mark.skipif(
+    not DATASET_PATH.is_file() or not FOLD1_PATH.is_file(),
+    reason="Real dataset unavailable",
+)
 def test_fold1_cache_only_data_loader_matches_exact_counts():
     """Read-only verification against existing Fold 1 cache; performs NO training or extraction."""
     from dataclasses import replace
