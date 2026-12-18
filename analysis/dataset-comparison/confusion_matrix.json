@@ -1,0 +1,21 @@
+{
+  "rows": [
+    "Ground Truth SAFE",
+    "Ground Truth UNSAFE"
+  ],
+  "columns": [
+    "Prediction SAFE",
+    "Prediction UNSAFE"
+  ],
+  "matrix": [
+    [
+      498,
+      49
+    ],
+    [
+      12,
+      2
+    ]
+  ],
+  "positive_class": "UNSAFE"
+}

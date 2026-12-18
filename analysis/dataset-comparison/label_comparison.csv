@@ -1,0 +1,4 @@
+label,ground_truth,prediction,difference
+SAFE,547,510,-37
+UNSAFE,14,51,37
+Total,561,561,0

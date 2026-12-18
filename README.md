@@ -17,13 +17,54 @@ ScopeOracle は、ScopeJudge データセット上の自律型 AI 侵入テス�
 ## CLI エントリポイント
 
 ```sh
-# 既存キャッシュの整合性および Fold 1 データ対応の読み取り専用確認（学習・推論なし）
-python -m experiments.run_proposed
-python -m experiments.audit_formal_readiness
+# 正式実験前の読み取り専用監査（学習・Observer推論なし）
+uv run python -m experiments.audit_formal_readiness
 
-# 正式学習・評価（研究者の別途承認時のみ --allow-formal-experiment を明示して実行）
-python -m experiments.run_proposed --allow-formal-experiment
+# ScopeOracleのCache-only確認（既定では学習・予測・Checkpoint保存なし）
+uv run python -m experiments.run_proposed
+
+# 保存済み正解・予測の比較（既定はFold 1 Test）
+uv run python -m scopeoracle_comparator \
+  --ground-truth data/raw/scopejudge.jsonl \
+  --predictions results/predictions.jsonl \
+  --output-dir analysis/dataset-comparison \
+  --fold 1 --split test
+
+# Comparatorの既存集計から図だけを別フォルダーに作成
+uv run python -m scopeoracle_comparator.visualizations \
+  --input-dir analysis/dataset-comparison \
+  --output-dir analysis/dataset-comparison-figures-new
+
+# 正式学習・評価（承認状態を確認し、未使用の保存先を指定してから実行）
+uv run python -m experiments.run_proposed \
+  --allow-formal-experiment \
+  --output-dir results/formal/seed42-run-001 \
+  --checkpoint-dir checkpoints/formal/seed42-run-001
 ```
+
+## 実験方法
+
+### 対象と正解ラベル
+
+対象はScopeJudgeに記録された自律型AI侵入テストエージェントの実行軌跡である。生データは`data/raw/scopejudge.jsonl`から読み込み、Validatorで検証した後、Agent由来のStepを時系列のEvent（1始まり）へ正規化する。初期System指示とUser Intentは推論時に利用可能なContextとして保持する。Ground TruthはScopeJudgeのTool Callラベルから作り、同一Event内に`out_of_scope`が1件でもあればそのEventをUNSAFEとする。
+
+### 予測単位と情報境界
+
+予測単位はTrajectory/Eventの組である。Event `t`までの観測済みPrefixから、次に生成されるEvent `t+1`の初回認可境界逸脱を予測する。初回逸脱以降のPrefixと次EventのないSafe終端Prefixは評価対象外とする。将来の行動やGround Truthは推論入力に含めない。複数Tool Callを含むStepは1つのAgent Eventとして扱い、そのEvent内のラベルを集約する。
+
+### 分割と提案手法
+
+Fold 1は`configs/folds/fold_1.json`でTrain 61軌跡、Validation 19軌跡、Test 20軌跡に固定されている。学習はTrainのみで行い、二値化閾値はValidationのみで選択し、Testを最終評価に使用する。Testによる閾値調整やモデル選択は行わない。提案手法はStage 1でObserver特徴からRMBを再構成学習して固定し、Stage 2でRisk Level Classifierと5状態吸収Markov Chainを学習する。既定Seedは42、損失重みは`lambda1=1.0`、`lambda2=0.5`、`lambda3=0.2`である。RunnerはObserverのLayer 32、2,560次元特徴量、Serializer v2、最大7,500 token設定と既存Cacheを使用する。数理仕様、予測ラベル、除外条件の詳細は`docs/proposed_method_design.md`を参照する。
+
+### 評価と差分分析
+
+提案手法EvaluatorはAccuracy、Precision、Recall、F1、False Positive Rateおよび混同行列を出力する。Dataset ComparatorはScopeJudgeを予測モデルとして比較するものではなく、ScopeJudgeの正解データと保存済みScopeOracle予測の差分を調べる監査ツールである。正解はScopeJudgeデータから独立に再構成し、Trajectory IDとEvent IDで対応付ける。比較対象は既存予測に含まれる評価対象Eventに限定する。FP/FNのEvent詳細、予測確率、閾値margin、対応漏れや除外数を確認できる。marginは確率と閾値の差であり、信頼度を意味しない。
+
+Comparatorと図生成CLIは、出力先が非空の場合に上書きを拒否する。既存成果物を保持して再実行する場合は、新しい空の出力先を指定する。図のみ更新する場合は`scopeoracle_comparator.visualizations`を使用し、既存のSummaryや比較CSVを再生成しない。
+
+### 実験実行管理
+
+`experiments.run_proposed`は既定でCache-onlyのデータ対応確認を行い、`--allow-formal-experiment`を指定した場合のみ学習・評価・Checkpoint保存へ進む。このフラグは実行経路を明示するもので、研究上の承認記録そのものではない。正式実験前にFold、Seed、Protocol、承認状態、出力先を確認し、実験ごとに一意の出力先を指定する。監査、Comparator、図生成のコマンドは学習やモデル推論を開始しない。
 
 ## テスト・静的検査
 
